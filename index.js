@@ -355,11 +355,12 @@ export function apply(ctx, config) {
   };
 
   safeRegisterCommand({
-    definitionId: '@local/dsh-weknora-visual/weknora',
+    definitionId: '@local/dsh-weknora-visual',
     name: 'weknora',
     description: '向 WeKnora 知识库提问并展示图文回答（支持 --kb <ID或名称> 指定知识库）',
-    input: { hint: '[--kb <知识库>] <问题>' },
+    input: { hint: '<问题>' },
     async handler({ rawInput, signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora invoked (${(rawInput || '').trim().length} chars)`);
       try {
         const { query, knowledgeBaseIds } = parseCommandArgs(rawInput);
         return { kind: 'success', text: JSON.stringify(await ask(query, signal, { knowledgeBaseIds })) };
@@ -370,11 +371,12 @@ export function apply(ctx, config) {
   }, 'WeKnora ask command');
 
   safeRegisterCommand({
-    definitionId: '@local/dsh-weknora-visual/weknora-search',
+    definitionId: '@local/dsh-weknora-visual/search',
     name: 'weknora-search',
     description: '快速检索 WeKnora 知识库原文切片与配图（不走慢速生成）',
-    input: { hint: '[--kb <知识库>] [--top <数量>] <关键词>' },
+    input: { hint: '<关键词>' },
     async handler({ rawInput, signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-search invoked`);
       try {
         const { query, knowledgeBaseIds, matchCount } = parseCommandArgs(rawInput);
         return { kind: 'success', text: JSON.stringify(await search(query, signal, { knowledgeBaseIds, matchCount })) };
@@ -385,10 +387,11 @@ export function apply(ctx, config) {
   }, 'WeKnora search command');
 
   safeRegisterCommand({
-    definitionId: '@local/dsh-weknora-visual/weknora-kbs',
+    definitionId: '@local/dsh-weknora-visual/kbs',
     name: 'weknora-kbs',
     description: '列出当前 WeKnora API Key 可访问的所有知识库',
     async handler({ signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-kbs invoked`);
       try {
         const effective = await getEffectiveConfig();
         const client = await makeClient();
@@ -410,10 +413,11 @@ export function apply(ctx, config) {
   }, 'WeKnora list knowledge bases command');
 
   safeRegisterCommand({
-    definitionId: '@local/dsh-weknora-visual/weknora-status',
+    definitionId: '@local/dsh-weknora-visual/status',
     name: 'weknora-status',
     description: '检查 WeKnora 插件配置、鉴权状态与服务器连通性',
     async handler({ signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-status invoked`);
       const effective = await getEffectiveConfig();
       const configuredBaseUrl = typeof effective.baseUrl === 'string' ? effective.baseUrl.trim() : '';
       const keyInfo = await resolveApiKey(effective);
@@ -458,7 +462,7 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_list_kbs',
-    description: 'List all WeKnora knowledge bases accessible to the configured API key.',
+    description: '列出用户配置的私有 WeKnora 知识库列表（包含名称、ID 与描述）。List all private WeKnora knowledge bases accessible to the user.',
     parameters: {
       type: 'object',
       properties: {},
@@ -494,7 +498,7 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_search',
-    description: 'Search WeKnora knowledge bases for raw matching document chunks (fast retrieval without slow upstream LLM generation). Prefer this when you need to inspect source details, tables, or synthesize complex multi-step answers yourself.',
+    description: '检索用户的私有 WeKnora 企业/个人知识库原文切片（秒级响应）。当用户询问公司内部系统、SAP/ERP、服务器 IP、传输路径、架构文档、运维手册、SOP 或任何私有专有术语时，必须优先调用此工具查阅知识库，不要仅凭通用常识猜测。Search the user’s private WeKnora knowledge bases for raw matching chunks (fast retrieval). ALWAYS call this first for internal systems, SAP, servers, runbooks, transport routes, SOPs, or domain-specific private docs.',
     parameters: {
       type: 'object',
       properties: {
@@ -550,7 +554,7 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_ask',
-    description: 'Ask the configured WeKnora knowledge bases a question and receive a synthesized answer with source titles.',
+    description: '向用户的私有 WeKnora 知识库直接发起端到端 RAG 问答并返回综合回答与出处。Ask the user’s private WeKnora knowledge bases a question and receive a synthesized answer with sources. Prefer weknora_search first for fast raw chunk inspection.',
     parameters: {
       type: 'object',
       properties: {
