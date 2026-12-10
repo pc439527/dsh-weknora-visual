@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "WeKnora 知识库问答",
-    "description": "在插件设置中配置 WeKnora 服务地址与 API Key，即可通过 /weknora、/weknora-search、/weknora-kbs、/weknora-status 命令与 Agent 工具进行图文并茂的知识库检索与问答。"
+    "description": "在插件设置中配置 WeKnora 服务地址与 API Key，即可通过 /weknora（多轮/Agent/联网/标签）、/weknora-search、/weknora-kbs、/weknora-docs、/weknora-save、/weknora-status 命令与 Agent 工具进行读写一体化的知识库工作台体验。"
   },
   "config": {
     "baseUrl": "WeKnora 服务地址（例如 https://weknora.example.com，可带 /api/v1）",
@@ -11,6 +11,10 @@
     "knowledgeBaseIds": "可选：默认检索的知识库 ID 列表（留空表示全部可见知识库）",
     "storageOrigins": "可选：允许加载外部公开图片的 HTTPS 源地址列表",
     "defaultSearchCount": "纯检索（/weknora-search）默认返回切片数量",
+    "defaultChatMode": "默认问答模式（knowledge 标准 RAG / agent 智能体）",
+    "defaultAgentId": "可选：默认 WeKnora 智能体 ID",
+    "webSearchEnabled": "默认开启联网搜索",
+    "allowWrite": "允许写入知识库（只读保护开关，默认关闭）",
     "requestTimeoutMs": "普通 API 请求超时（毫秒）",
     "chatTimeoutMs": "问答总超时（毫秒）",
     "streamIdleTimeoutMs": "问答流空闲超时（毫秒）"

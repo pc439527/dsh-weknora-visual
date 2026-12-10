@@ -10,18 +10,28 @@ window.__ModuleLoader__.load({
         toggle: 'WeKnora', tooltip: 'Ask WeKnora knowledge bases',
         pending: 'Searching WeKnora…', pendingHint: 'Waiting for WeKnora to retrieve and answer. Use /weknora-search for instant chunk retrieval.',
         pendingSearch: 'Searching chunks in WeKnora…', pendingKbs: 'Loading WeKnora knowledge bases…', pendingStatus: 'Checking WeKnora connection…',
+        pendingDocs: 'Loading WeKnora documents…', pendingSave: 'Saving to WeKnora knowledge base…',
         failed: 'WeKnora could not answer.', retry: 'Restore for WeKnora retry', regular: 'Restore for ordinary chat',
         invalid: 'This WeKnora result could not be displayed.', noMatch: 'No matching knowledge was found.',
         truncated: 'Some result content was omitted.', references: 'References', source: 'Source',
-        restore: 'Restore question', draftInUse: 'The composer already contains a draft.',
+        restore: 'Restore question', followUp: 'Continue follow-up', newSession: 'New session',
+        modeRag: 'RAG', modeAgent: 'Agent', webSearchBadge: 'Web Search',
+        draftInUse: 'The composer already contains a draft.',
         restored: 'Draft inserted into the composer.', image: 'WeKnora image',
         unavailable: 'Image unavailable', enlarge: 'Enlarge image', close: 'Close image',
         searchTitle: 'WeKnora Search', searchEmpty: 'No matching chunks found.', hits: 'hits', score: 'Score',
         kbsTitle: 'WeKnora Knowledge Bases', kbsEmpty: 'No accessible knowledge bases.',
         kbName: 'Name', kbId: 'ID', kbType: 'Type', kbScope: 'Status', kbActive: 'Active', kbFiltered: 'Excluded',
-        kbAskAction: 'Ask', kbSearchAction: 'Search', kbHint: 'Tip: use /weknora --kb <ID or name> <question> to target a specific base.',
+        kbAskAction: 'Ask', kbSearchAction: 'Search', kbDocsAction: 'Docs',
+        kbHint: 'Tip: use /weknora --kb <ID or name> <question> to target a specific base.',
+        docsTitle: 'WeKnora Documents', docsFaqTitle: 'WeKnora FAQ Entries', docsEmpty: 'No documents found.',
+        docTitle: 'Title', docType: 'Type', docStatus: 'Status', docChunks: 'Chunks', docSearchAction: 'Search',
+        saveTitle: 'Saved to WeKnora', saveTypeManual: 'Markdown Note', saveTypeUrl: 'Webpage URL',
+        saveId: 'Document ID', saveStatus: 'Parse Status', saveKb: 'Knowledge Base', saveSearchAction: 'Search to verify',
         statusTitle: 'WeKnora Status', statusOk: 'Connected', statusErr: 'Not Ready',
         statusUrl: 'Server URL', statusAuth: 'Auth Source', statusLatency: 'Latency', statusKbs: 'Accessible Bases',
+        statusAgents: 'Agents', statusVersion: 'Server Version', statusCapabilities: 'Capabilities',
+        statusMode: 'Default Mode', statusWrite: 'Write Access', statusWriteOn: 'Enabled', statusWriteOff: 'Read-only',
         authConfig: 'Plugin Settings (API Key)', authNone: 'Not configured',
         statusSetupHint: 'Open DSH Settings → WeKnora Knowledge Base to configure Server URL and API Key.',
         settingsNav: 'WeKnora Knowledge Base',
@@ -33,6 +43,11 @@ window.__ModuleLoader__.load({
         fieldApiKeyEnv: 'Fallback Credential Name', fieldApiKeyEnvHint: 'Used when direct API Key is empty (default: WEKNORA_API_KEY)',
         fieldTenantId: 'Tenant ID (Optional)', fieldTenantIdPlaceholder: 'Optional numeric X-Tenant-ID',
         fieldKbs: 'Default Knowledge Bases (Optional)', fieldKbsHint: 'Comma-separated IDs, or click "Test Connection" to pick from accessible bases. Leave empty for all.',
+        fieldChatMode: 'Default Chat Mode', fieldChatModeRag: 'Standard RAG (knowledge)', fieldChatModeAgent: 'Agent Chat (agent)',
+        fieldDefaultAgent: 'Default Agent ID (Optional)', fieldDefaultAgentHint: 'Click "Test Connection" to load available agents, or enter an agent ID manually.',
+        fieldWebSearch: 'Enable Web Search by default (requires server support)',
+        fieldAllowWrite: 'Allow writing to knowledge base (Read-only protection)',
+        fieldAllowWriteHint: 'Disabled by default to prevent accidental writes. Enable to unlock /weknora-save, weknora_save_note, and weknora_import_url.',
         fieldAdvanced: 'Advanced & Timeout Settings',
         fieldSearchCount: 'Default /weknora-search results',
         fieldReqTimeout: 'Request timeout (ms)', fieldChatTimeout: 'Chat total timeout (ms)', fieldIdleTimeout: 'Stream idle timeout (ms)',
@@ -44,18 +59,28 @@ window.__ModuleLoader__.load({
         toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
         pending: '正在检索知识并生成回答…', pendingHint: '正在等待 WeKnora 服务端返回；如需秒级查原文/表格/配图，可使用 /weknora-search。',
         pendingSearch: '正在检索 WeKnora 知识库切片…', pendingKbs: '正在获取 WeKnora 知识库列表…', pendingStatus: '正在检测 WeKnora 连接状态…',
+        pendingDocs: '正在获取 WeKnora 文档清单…', pendingSave: '正在写入 WeKnora 知识库…',
         failed: 'WeKnora 未能回答。', retry: '恢复问题以重试 WeKnora', regular: '恢复为普通对话草稿',
         invalid: '无法显示此 WeKnora 结果。', noMatch: '没有找到匹配的知识。',
         truncated: '部分结果内容已省略。', references: '参考资料', source: '来源',
-        restore: '恢复问题', draftInUse: '输入框中已有草稿。',
+        restore: '恢复问题', followUp: '继续追问', newSession: '新开会话',
+        modeRag: 'RAG', modeAgent: 'Agent', webSearchBadge: '联网',
+        draftInUse: '输入框中已有草稿。',
         restored: '已写入输入框。', image: 'WeKnora 图片',
         unavailable: '图片无法显示', enlarge: '放大图片', close: '关闭图片',
         searchTitle: 'WeKnora 知识检索', searchEmpty: '未检索到匹配的知识切片。', hits: '条命中', score: '相关度',
         kbsTitle: 'WeKnora 知识库列表', kbsEmpty: '当前 API Key 下没有可见的知识库。',
         kbName: '名称', kbId: 'ID', kbType: '类型', kbScope: '状态', kbActive: '默认启用', kbFiltered: '未纳入默认',
-        kbAskAction: '提问', kbSearchAction: '检索', kbHint: '提示：可用 /weknora --kb <ID或名称> <问题> 或 /weknora-search --kb <ID或名称> <关键词> 指定知识库。',
+        kbAskAction: '提问', kbSearchAction: '检索', kbDocsAction: '文档',
+        kbHint: '提示：可用 /weknora --kb <ID或名称> <问题> 或 /weknora-docs --kb <ID或名称> 浏览文档。',
+        docsTitle: 'WeKnora 文档清单', docsFaqTitle: 'WeKnora FAQ 条目', docsEmpty: '该知识库下暂无匹配文档。',
+        docTitle: '标题', docType: '类型', docStatus: '状态', docChunks: '分块', docSearchAction: '检索',
+        saveTitle: '已沉淀至 WeKnora', saveTypeManual: 'Markdown 笔记', saveTypeUrl: '网页抓取',
+        saveId: '文档 ID', saveStatus: '解析状态', saveKb: '目标知识库', saveSearchAction: '检索验证',
         statusTitle: 'WeKnora 状态诊断', statusOk: '连接正常', statusErr: '未就绪',
         statusUrl: '服务地址', statusAuth: '鉴权方式', statusLatency: '响应耗时', statusKbs: '可见知识库',
+        statusAgents: '智能体', statusVersion: '服务端版本', statusCapabilities: '服务端能力',
+        statusMode: '默认模式', statusWrite: '写入权限', statusWriteOn: '已开启', statusWriteOff: '只读保护',
         authConfig: '设置页（直接填写 API Key）', authNone: '未配置',
         statusSetupHint: '请打开 DSH「设置 → WeKnora 知识库」填写服务地址和 API Key（保存后立即生效）。',
         settingsNav: 'WeKnora 知识库',
@@ -67,6 +92,11 @@ window.__ModuleLoader__.load({
         fieldApiKeyEnv: '备用凭证 / 环境变量名', fieldApiKeyEnvHint: '上方 API Key 留空时自动读取（默认 WEKNORA_API_KEY）',
         fieldTenantId: '租户 ID（可选）', fieldTenantIdPlaceholder: '可选，数字格式的 X-Tenant-ID',
         fieldKbs: '默认检索知识库（可选）', fieldKbsHint: '逗号分隔的知识库 ID，或点击下方「测试连接」后直接勾选；留空表示检索全部可见知识库。',
+        fieldChatMode: '默认对话模式', fieldChatModeRag: '标准 RAG 问答（knowledge）', fieldChatModeAgent: '智能体对话（agent）',
+        fieldDefaultAgent: '默认智能体 ID（可选）', fieldDefaultAgentHint: '点击「测试连接」可自动拉取可用智能体，也可手动填写 ID。',
+        fieldWebSearch: '默认开启联网搜索（需 WeKnora 服务端支持）',
+        fieldAllowWrite: '允许写入知识库（只读保护开关）',
+        fieldAllowWriteHint: '默认关闭以防误写知识库；开启后才允许使用 /weknora-save 以及 weknora_save_note / weknora_import_url 工具。',
         fieldAdvanced: '高级与超时设置',
         fieldSearchCount: '/weknora-search 默认返回条数',
         fieldReqTimeout: '普通请求超时（毫秒）', fieldChatTimeout: '问答总超时（毫秒）', fieldIdleTimeout: '流空闲超时（毫秒）',
@@ -81,8 +111,11 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
         background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
       .weknora-button-sm { min-block-size: 24px; padding: 1px 8px; font-size: 12px; }
-      .weknora-toggle { display: inline-flex; align-items: center; gap: 4px; }
+      .weknora-toggle { display: inline-flex; align-items: center; gap: 5px; transition: border-color 150ms, background-color 150ms, color 150ms; }
       .weknora-toggle svg { flex: none; }
+      .weknora-toggle-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: #22c55e; flex: none; }
+      .weknora-toggle[aria-pressed="true"] { border-color: color-mix(in srgb, #22c55e 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, #22c55e 14%, transparent); }
       .weknora-button:hover:not(:disabled), .weknora-button[aria-pressed="true"] {
         background: var(--dsw-alias-markdown-code-block); }
       .weknora-button:disabled { opacity: .55; cursor: default; }
@@ -168,35 +201,55 @@ window.__ModuleLoader__.load({
       return /^\s*\/weknora(?=\s|$)[ \t]?/u.exec(draft);
     }
 
-    function ComposerToggle({ useInput, useSession, inputActions, t }) {
-      const input = useInput(value => value);
-      const busy = useSession(sessionBusy);
-      const match = commandMatch(input.draft);
-      const claimed = input.phase === 'claimed' && input.claim?.name === 'weknora';
-      const canRemoveClaim = claimed && match?.index === 0 && match[0].startsWith(prefix)
-        && !busy && input.attachmentIds.length === 0 && input.occurrences.length === 0;
-      const allowed = canRemoveClaim || (inputReady(input, busy) && (match || !input.draft.trimStart().startsWith('/')));
-      function toggle() {
-        if (!allowed) return;
-        const { draftRev } = input;
-        if (canRemoveClaim) {
-          // A command chip occupies one editor coordinate regardless of its displayed length.
-          inputActions.insertText('', { start: 0, end: 1 + match[0].length - prefix.length, draftRev });
-          return;
+    function ComposerToggle({ t }) {
+      const [enabled, setEnabled] = useState(false);
+      const [syncing, setSyncing] = useState(false);
+
+      useEffect(() => {
+        let alive = true;
+        fetch('api/weknora-visual/mode', { credentials: 'same-origin' })
+          .then(res => res.json())
+          .then(data => { if (alive && data?.ok) setEnabled(Boolean(data.enabled)); })
+          .catch(() => {});
+        return () => { alive = false; };
+      }, []);
+
+      async function toggle() {
+        if (syncing) return;
+        const next = !enabled;
+        setEnabled(next);
+        setSyncing(true);
+        try {
+          const res = await fetch('api/weknora-visual/mode', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: next }),
+          });
+          const data = await res.json();
+          if (data?.ok) setEnabled(Boolean(data.enabled));
+        } catch {
+          setEnabled(!next);
+        } finally {
+          setSyncing(false);
         }
-        const start = match ? match[0].indexOf(prefix) : 0;
-        const end = match ? match[0].length : start;
-        inputActions.insertText(match ? '' : `${prefix} `, { start, end, draftRev });
       }
+
       return h('button', {
-        type: 'button', className: 'weknora-button weknora-toggle', disabled: !allowed,
-        title: t('tooltip'), 'aria-pressed': Boolean(claimed || match), onClick: toggle,
+        type: 'button',
+        className: 'weknora-button weknora-toggle',
+        disabled: syncing,
+        title: enabled ? `${t('tooltip')}（已开启，点击关闭）` : `${t('tooltip')}（当前关闭，点击开启）`,
+        'aria-pressed': enabled,
+        onClick: toggle,
         onMouseDown: event => { event.preventDefault(); },
-      }, h('svg', {
+      },
+      h('svg', {
         width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
         strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
       }, h('path', { d: 'M12 6C9.4 4 6.8 4 3 5v13c3.8-1 6.4-1 9 1 2.6-2 5.2-2 9-1V5c-3.8-1-6.4-1-9 1Zm0 0v13' })),
-      t('toggle'));
+      t('toggle'),
+      enabled && h('span', { className: 'weknora-toggle-dot', 'aria-hidden': true }));
     }
 
     // These paths are issued by the Host and resolved under the Web document's deployment path.
@@ -256,6 +309,11 @@ window.__ModuleLoader__.load({
             images: imageList(value.images, new Set(), new Set()),
           })),
         knowledgeBases: Array.isArray(result.knowledgeBases) ? result.knowledgeBases : [],
+        sessionId: typeof result.sessionId === 'string' ? result.sessionId : '',
+        mode: result.mode === 'agent' ? 'agent' : 'knowledge',
+        agentId: typeof result.agentId === 'string' ? result.agentId : '',
+        webSearchEnabled: result.webSearchEnabled === true,
+        tagIds: Array.isArray(result.tagIds) ? result.tagIds : [],
         noMatch: result.noMatch === true,
         truncated: result.truncated === true,
       };
@@ -479,15 +537,21 @@ window.__ModuleLoader__.load({
       const [preview, setPreview] = useState(null);
       const content = useMemo(() => result && renderMarkdown(result.answer, result.images, t, true), [result, t]);
       const canRestore = !busy && emptyDraftRevision !== null;
-      function restore() {
-        if (canRestore && question.trim()) {
-          setRestored(inputActions.insertText(restoredDraft, { start: 0, end: 0, draftRev: emptyDraftRevision }));
+      function insertDraft(text) {
+        if (canRestore && text) {
+          setRestored(inputActions.insertText(text, { start: 0, end: 0, draftRev: emptyDraftRevision }));
         }
+      }
+      function restore() {
+        if (question.trim()) insertDraft(restoredDraft);
       }
       return h(ImageViewer.Provider, { value: setPreview }, h('article', { className: 'weknora-card' },
         h('div', { className: 'weknora-header' },
           h('strong', null, t('toggle')),
+          result && h('span', { className: 'weknora-badge' }, result.mode === 'agent' ? t('modeAgent') : t('modeRag')),
+          result?.webSearchEnabled && h('span', { className: 'weknora-badge weknora-badge-ok' }, t('webSearchBadge')),
           ...(result?.knowledgeBases ?? []).map(kb => h('span', { key: kb.id, className: 'weknora-badge' }, kb.name || kb.id)),
+          ...(result?.tagIds ?? []).map(tag => h('span', { key: `tag-${tag}`, className: 'weknora-badge' }, `#${tag}`)),
         ),
         question && h('p', { className: 'weknora-question' }, question),
         !outcome && h(PendingStatus, { t, labelKey: 'pending', hintKey: 'pendingHint' }),
@@ -508,11 +572,15 @@ window.__ModuleLoader__.load({
           ),
           result.truncated && h('p', { className: 'weknora-caption' }, t('truncated')),
         ),
-        outcome && question.trim() && h('footer', null,
-          h('button', { type: 'button', className: 'weknora-button', disabled: !canRestore,
+        outcome && h('footer', null,
+          result && h('button', { type: 'button', className: 'weknora-button', disabled: !canRestore,
+            onClick: () => insertDraft(`${prefix} `) }, t('followUp')),
+          result && h('button', { type: 'button', className: 'weknora-button', disabled: !canRestore,
+            onClick: () => insertDraft(`${prefix} --new `) }, t('newSession')),
+          question.trim() && h('button', { type: 'button', className: 'weknora-button', disabled: !canRestore,
             onClick: restore }, t(restoreLabel)),
           h('span', { className: 'weknora-caption', role: 'status' },
-            restored && draftIsQuestion ? t('restored') : draftExists ? t('draftInUse') : null),
+            restored && (draftIsQuestion || draftExists) ? t('restored') : draftExists ? t('draftInUse') : null),
         ),
         preview && h(ImageDialog, { preview, dismiss: setPreview, t }),
       ));
@@ -620,12 +688,131 @@ window.__ModuleLoader__.load({
                     type: 'button', className: 'weknora-button weknora-button-sm', disabled: !canInsert,
                     onClick: () => insertCommand(`/weknora-search --kb ${kb.id} `),
                   }, t('kbSearchAction')),
+                  h('button', {
+                    type: 'button', className: 'weknora-button weknora-button-sm', disabled: !canInsert,
+                    onClick: () => insertCommand(`/weknora-docs --kb ${kb.id}`),
+                  }, t('kbDocsAction')),
                 )),
               ))),
             ),
           ),
           h('p', { className: 'weknora-caption' },
             inserted ? t('restored') : draftExists ? `${t('kbHint')} (${t('draftInUse')})` : t('kbHint')),
+        ),
+      );
+    }
+
+    function DocsCard({ node, useInput, useSession, inputActions, t }) {
+      const outcome = node.outcome;
+      const busy = useSession(sessionBusy);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+      const [inserted, setInserted] = useState(false);
+      const data = useMemo(() => {
+        if (outcome?.kind !== 'success') return null;
+        const parsed = parseJsonOutcome(outcome.text);
+        if (parsed?.version !== 1 || parsed?.kind !== 'docs' || !Array.isArray(parsed.documents)) return null;
+        return parsed;
+      }, [outcome?.kind, outcome?.text]);
+
+      const canInsert = !busy && emptyDraftRevision !== null;
+      function insertCommand(cmd) {
+        if (!canInsert) return;
+        setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
+      }
+      function statusClass(status) {
+        if (status === 'completed' || status === 'enabled') return 'weknora-badge weknora-badge-ok';
+        if (status === 'failed' || status === 'error') return 'weknora-badge weknora-badge-err';
+        return 'weknora-badge';
+      }
+
+      return h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, data?.isFaq ? t('docsFaqTitle') : t('docsTitle')),
+          data?.knowledgeBase && h('span', { className: 'weknora-badge' }, data.knowledgeBase.name || data.knowledgeBase.id),
+          data && h('span', { className: 'weknora-badge' }, `${data.total ?? data.documents.length}`),
+        ),
+        !outcome && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
+        outcome && !data && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        data && data.documents.length === 0 && h('p', { className: 'weknora-caption' }, t('docsEmpty')),
+        data && data.documents.length > 0 && h(Fragment, null,
+          h('div', { className: 'weknora-table-wrap' },
+            h('table', { className: 'weknora-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, t('docTitle')),
+                h('th', null, t('docType')),
+                h('th', null, t('docStatus')),
+                h('th', null, t('docChunks')),
+                h('th', null, ''),
+              )),
+              h('tbody', null, data.documents.map((doc, idx) => h('tr', { key: doc.id || idx },
+                h('td', null,
+                  h('strong', null, doc.title || t('source')),
+                  doc.id && h('div', { className: 'weknora-caption' }, h('code', null, doc.id)),
+                ),
+                h('td', null, doc.type || '—'),
+                h('td', null, h('span', { className: statusClass(doc.parseStatus) }, doc.parseStatus || '—')),
+                h('td', null, doc.chunkCount !== undefined ? String(doc.chunkCount) : '—'),
+                h('td', null, h('button', {
+                  type: 'button', className: 'weknora-button weknora-button-sm', disabled: !canInsert,
+                  onClick: () => insertCommand(`/weknora-search --kb ${data.knowledgeBase?.id || ''} ${doc.title || ''}`),
+                }, t('docSearchAction'))),
+              ))),
+            ),
+          ),
+          inserted && h('p', { className: 'weknora-caption', role: 'status' }, t('restored')),
+        ),
+      );
+    }
+
+    function SaveCard({ node, useInput, useSession, inputActions, t }) {
+      const outcome = node.outcome;
+      const busy = useSession(sessionBusy);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+      const [inserted, setInserted] = useState(false);
+      const data = useMemo(() => {
+        if (outcome?.kind !== 'success') return null;
+        const parsed = parseJsonOutcome(outcome.text);
+        if (parsed?.version !== 1 || parsed?.kind !== 'save') return null;
+        return parsed;
+      }, [outcome?.kind, outcome?.text]);
+
+      const canInsert = !busy && emptyDraftRevision !== null;
+      function insertVerify() {
+        if (!canInsert || !data) return;
+        const kbId = data.knowledgeBase?.id ? `--kb ${data.knowledgeBase.id} ` : '';
+        setInserted(inputActions.insertText(`/weknora-search ${kbId}${data.title || ''}`, { start: 0, end: 0, draftRev: emptyDraftRevision }));
+      }
+
+      return h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, t('saveTitle')),
+          data && h('span', { className: 'weknora-badge weknora-badge-ok' },
+            data.type === 'url' ? t('saveTypeUrl') : t('saveTypeManual')),
+          data?.knowledgeBase && h('span', { className: 'weknora-badge' }, data.knowledgeBase.name || data.knowledgeBase.id),
+        ),
+        !outcome && h(PendingStatus, { t, labelKey: 'pendingSave' }),
+        outcome && !data && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        data && h(Fragment, null,
+          h('dl', { className: 'weknora-kv' },
+            h('dt', null, t('docTitle')),
+            h('dd', null, data.title || '—'),
+            data.url && h(Fragment, null,
+              h('dt', null, 'URL'),
+              h('dd', null, data.url),
+            ),
+            h('dt', null, t('saveKb')),
+            h('dd', null, data.knowledgeBase?.name || data.knowledgeBase?.id || '—'),
+            h('dt', null, t('saveId')),
+            h('dd', null, h('code', null, data.id || '—')),
+            h('dt', null, t('saveStatus')),
+            h('dd', null, h('span', { className: 'weknora-badge' }, data.parseStatus || 'processing')),
+          ),
+          h('footer', null,
+            h('button', { type: 'button', className: 'weknora-button', disabled: !canInsert, onClick: insertVerify }, t('saveSearchAction')),
+            inserted && h('span', { className: 'weknora-caption', role: 'status' }, t('restored')),
+          ),
         ),
       );
     }
@@ -665,6 +852,32 @@ window.__ModuleLoader__.load({
               h('dd', null, `${data.latencyMs ?? 0} ms`),
               h('dt', null, t('statusKbs')),
               h('dd', null, `${data.accessibleKbCount ?? 0}`),
+              typeof data.agentCount === 'number' && data.agentCount > 0 && h(Fragment, null,
+                h('dt', null, t('statusAgents')),
+                h('dd', null, `${data.agentCount}`),
+              ),
+              data.defaultChatMode && h(Fragment, null,
+                h('dt', null, t('statusMode')),
+                h('dd', null, data.defaultChatMode === 'agent' ? t('modeAgent') : t('modeRag')),
+              ),
+              typeof data.allowWrite === 'boolean' && h(Fragment, null,
+                h('dt', null, t('statusWrite')),
+                h('dd', null, h('span', { className: `weknora-badge ${data.allowWrite ? 'weknora-badge-ok' : ''}` },
+                  data.allowWrite ? t('statusWriteOn') : t('statusWriteOff'))),
+              ),
+              data.capabilities?.version && h(Fragment, null,
+                h('dt', null, t('statusVersion')),
+                h('dd', null, data.capabilities.version),
+              ),
+              data.capabilities && h(Fragment, null,
+                h('dt', null, t('statusCapabilities')),
+                h('dd', null, h('div', { className: 'weknora-actions' },
+                  data.capabilities.vlm && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'VLM'),
+                  data.capabilities.agent && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'Agent'),
+                  data.capabilities.webSearch && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'WebSearch'),
+                  data.capabilities.faq && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'FAQ'),
+                )),
+              ),
             ),
           ),
           !data.ok && h('p', { className: 'weknora-error', role: 'alert' }, data.error || t('failed')),
@@ -685,6 +898,10 @@ window.__ModuleLoader__.load({
       const [kbIdsText, setKbIdsText] = useState('');
       const [storageOriginsText, setStorageOriginsText] = useState('');
       const [defaultSearchCount, setDefaultSearchCount] = useState(6);
+      const [defaultChatMode, setDefaultChatMode] = useState('knowledge');
+      const [defaultAgentId, setDefaultAgentId] = useState('');
+      const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+      const [allowWrite, setAllowWrite] = useState(false);
       const [requestTimeoutMs, setRequestTimeoutMs] = useState(30000);
       const [chatTimeoutMs, setChatTimeoutMs] = useState(180000);
       const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
@@ -704,6 +921,10 @@ window.__ModuleLoader__.load({
         setKbIdsText(Array.isArray(s.knowledgeBaseIds) ? s.knowledgeBaseIds.join(', ') : '');
         setStorageOriginsText(Array.isArray(s.storageOrigins) ? s.storageOrigins.join(', ') : '');
         if (typeof s.defaultSearchCount === 'number') setDefaultSearchCount(s.defaultSearchCount);
+        setDefaultChatMode(s.defaultChatMode === 'agent' ? 'agent' : 'knowledge');
+        setDefaultAgentId(s.defaultAgentId || '');
+        setWebSearchEnabled(Boolean(s.webSearchEnabled));
+        setAllowWrite(Boolean(s.allowWrite));
         if (typeof s.requestTimeoutMs === 'number') setRequestTimeoutMs(s.requestTimeoutMs);
         if (typeof s.chatTimeoutMs === 'number') setChatTimeoutMs(s.chatTimeoutMs);
         if (typeof s.streamIdleTimeoutMs === 'number') setStreamIdleTimeoutMs(s.streamIdleTimeoutMs);
@@ -745,6 +966,10 @@ window.__ModuleLoader__.load({
             knowledgeBaseIds: kbIdsText.split(',').map(s => s.trim()).filter(Boolean),
             storageOrigins: storageOriginsText.split(',').map(s => s.trim()).filter(Boolean),
             defaultSearchCount: Number.parseInt(String(defaultSearchCount), 10) || 6,
+            defaultChatMode,
+            defaultAgentId: defaultAgentId.trim(),
+            webSearchEnabled,
+            allowWrite,
             requestTimeoutMs: Number.parseInt(String(requestTimeoutMs), 10) || 30000,
             chatTimeoutMs: Number.parseInt(String(chatTimeoutMs), 10) || 180000,
             streamIdleTimeoutMs: Number.parseInt(String(streamIdleTimeoutMs), 10) || 60000,
@@ -872,8 +1097,63 @@ window.__ModuleLoader__.load({
             h('span', null, kb.name),
             h('code', { className: 'weknora-caption' }, kb.id),
           )),
+          testResult.capabilities && h('div', { className: 'weknora-row', style: { marginTop: '6px' } },
+            testResult.capabilities.version && h('span', { className: 'weknora-badge' }, `v${testResult.capabilities.version}`),
+            testResult.capabilities.vlm && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'VLM'),
+            testResult.capabilities.agent && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'Agent'),
+            testResult.capabilities.webSearch && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'WebSearch'),
+            testResult.capabilities.faq && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'FAQ'),
+          ),
         ),
         testResult && !testResult.ok && h('p', { className: 'weknora-error', role: 'alert' }, testResult.error || t('failed')),
+        h('div', { className: 'weknora-grid-2' },
+          h('div', { className: 'weknora-field' },
+            h('label', null, t('fieldChatMode')),
+            h('select', {
+              className: 'weknora-input',
+              value: defaultChatMode,
+              onChange: e => setDefaultChatMode(e.target.value === 'agent' ? 'agent' : 'knowledge'),
+            },
+            h('option', { value: 'knowledge' }, t('fieldChatModeRag')),
+            h('option', { value: 'agent' }, t('fieldChatModeAgent'))),
+          ),
+          h('div', { className: 'weknora-field' },
+            h('label', null, t('fieldDefaultAgent')),
+            Array.isArray(testResult?.agents) && testResult.agents.length > 0
+              ? h('select', {
+                className: 'weknora-input',
+                value: defaultAgentId,
+                onChange: e => setDefaultAgentId(e.target.value),
+              },
+              h('option', { value: '' }, '—'),
+              ...testResult.agents.map(agent => h('option', { key: agent.id, value: agent.id }, `${agent.name} (${agent.id})`)))
+              : h('input', {
+                className: 'weknora-input', type: 'text', value: defaultAgentId,
+                placeholder: 'builtin-quick-answer',
+                onChange: e => setDefaultAgentId(e.target.value),
+              }),
+            h('span', { className: 'weknora-caption' }, t('fieldDefaultAgentHint')),
+          ),
+        ),
+        h('div', { className: 'weknora-field' },
+          h('label', { className: 'weknora-kb-option' },
+            h('input', {
+              type: 'checkbox',
+              checked: webSearchEnabled,
+              onChange: e => setWebSearchEnabled(e.target.checked),
+            }),
+            h('span', null, t('fieldWebSearch')),
+          ),
+          h('label', { className: 'weknora-kb-option' },
+            h('input', {
+              type: 'checkbox',
+              checked: allowWrite,
+              onChange: e => setAllowWrite(e.target.checked),
+            }),
+            h('span', null, t('fieldAllowWrite')),
+          ),
+          h('span', { className: 'weknora-caption' }, t('fieldAllowWriteHint')),
+        ),
         h('details', null,
           h('summary', null, t('fieldAdvanced')),
           h('div', { className: 'weknora-grid-2', style: { marginTop: '10px' } },
@@ -942,6 +1222,12 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
           name: 'conversation.chat.commandview', key: 'weknora-status', locale,
         }, StatusCard));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora-docs', locale,
+        }, DocsCard));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora-save', locale,
+        }, SaveCard));
       },
     };
   },

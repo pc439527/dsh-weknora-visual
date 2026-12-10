@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "WeKnora Knowledge Base",
-    "description": "Configure your WeKnora server URL and API key in plugin settings to query, search, and browse knowledge bases with inline images via /weknora, /weknora-search, /weknora-kbs, /weknora-status, and agent tools."
+    "description": "Configure your WeKnora server URL and API key in plugin settings to query (multi-turn, Agent, web search, tags), search, browse documents/FAQ, and save knowledge via /weknora, /weknora-search, /weknora-kbs, /weknora-docs, /weknora-save, /weknora-status, and agent tools."
   },
   "config": {
     "baseUrl": "WeKnora server URL (e.g. https://weknora.example.com, optional /api/v1 suffix)",
@@ -11,6 +11,10 @@
     "knowledgeBaseIds": "Optional default knowledge base IDs (leave empty for all accessible bases)",
     "storageOrigins": "Optional allowed HTTPS origins for external public images",
     "defaultSearchCount": "Default chunk count for /weknora-search",
+    "defaultChatMode": "Default chat mode (knowledge RAG or agent)",
+    "defaultAgentId": "Optional default WeKnora agent ID",
+    "webSearchEnabled": "Enable web search by default",
+    "allowWrite": "Allow writing to knowledge base (read-only protection, disabled by default)",
     "requestTimeoutMs": "Standard API request timeout (ms)",
     "chatTimeoutMs": "Total chat answer timeout (ms)",
     "streamIdleTimeoutMs": "Stream idle timeout (ms)"

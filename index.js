@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import Schema from '@deepseek-ai/schemastery';
 import {
   createImageHandler,
+  createModeHandler,
   createSettingsHandler,
   createTestHandler,
   IMAGE_ROUTE,
   loadSavedSettings,
   maskSecret,
+  MODE_ROUTE,
   prepareResult,
   prepareSearchResult,
   saveSettings,
@@ -27,6 +29,10 @@ export const Config = Schema.object({
   knowledgeBaseIds: Schema.array(Schema.string()).default([]).description('可选：限定默认检索的知识库 ID 列表；留空则使用当前 Key 可见的全部知识库'),
   storageOrigins: Schema.array(Schema.string()).default([]).description('可选：允许加载外部公开图片的 HTTPS 源地址列表'),
   defaultSearchCount: Schema.number().step(1).min(1).max(20).default(6).description('纯检索（/weknora-search）默认返回切片数'),
+  defaultChatMode: Schema.union(['knowledge', 'agent']).default('knowledge').description('默认问答模式：knowledge（标准 RAG）或 agent（智能体对话）'),
+  defaultAgentId: Schema.string().default('').description('可选：默认使用的 WeKnora 智能体 ID（agent 模式生效）'),
+  webSearchEnabled: Schema.boolean().default(false).description('默认开启联网搜索（需 WeKnora 服务端支持）'),
+  allowWrite: Schema.boolean().default(false).description('允许写入知识库（只读保护开关，默认关闭；开启后才允许 /weknora-save 与写入类工具）'),
   requestTimeoutMs: Schema.number().step(1).min(1_000).max(120_000).default(30_000).description('普通接口请求超时（毫秒）'),
   chatTimeoutMs: Schema.number().step(1).min(5_000).max(900_000).default(180_000).description('知识库问答总超时（毫秒）'),
   streamIdleTimeoutMs: Schema.number().step(1).min(5_000).max(300_000).default(60_000).description('问答流无新数据空闲超时（毫秒）'),
@@ -38,6 +44,8 @@ const TOOL_ASK_OUTPUT = {
     answer: { type: 'string' },
     sources: { type: 'array', items: { type: 'string' } },
     imageCount: { type: 'number' },
+    sessionId: { type: 'string' },
+    mode: { type: 'string' },
     noMatch: { type: 'boolean' },
     truncated: { type: 'boolean' },
   },
@@ -89,11 +97,75 @@ const TOOL_KBS_OUTPUT = {
   additionalProperties: false,
 };
 
+const TOOL_DOCS_OUTPUT = {
+  type: 'object',
+  properties: {
+    knowledgeBase: { type: 'string' },
+    knowledgeBaseId: { type: 'string' },
+    isFaq: { type: 'boolean' },
+    total: { type: 'number' },
+    documents: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          type: { type: 'string' },
+          parseStatus: { type: 'string' },
+          chunkCount: { type: 'number' },
+        },
+        required: ['id', 'title'],
+      },
+    },
+  },
+  required: ['knowledgeBase', 'knowledgeBaseId', 'total', 'documents'],
+  additionalProperties: false,
+};
+
+const TOOL_CHUNKS_OUTPUT = {
+  type: 'object',
+  properties: {
+    knowledgeId: { type: 'string' },
+    total: { type: 'number' },
+    chunks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          index: { type: 'number' },
+          content: { type: 'string' },
+        },
+        required: ['id', 'index', 'content'],
+      },
+    },
+  },
+  required: ['knowledgeId', 'total', 'chunks'],
+  additionalProperties: false,
+};
+
+const TOOL_SAVE_OUTPUT = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    title: { type: 'string' },
+    type: { type: 'string' },
+    knowledgeBase: { type: 'string' },
+    knowledgeBaseId: { type: 'string' },
+    parseStatus: { type: 'string' },
+    url: { type: 'string' },
+  },
+  required: ['id', 'title', 'type', 'knowledgeBase', 'knowledgeBaseId', 'parseStatus'],
+  additionalProperties: false,
+};
+
 const ERRORS = {
   MISSING_BASE_URL: '尚未配置 WeKnora 服务地址（baseUrl）。请打开 DSH「设置 → WeKnora 知识库」填写后重试。',
   MISSING_CREDENTIAL: '尚未配置 WeKnora API Key。请打开 DSH「设置 → WeKnora 知识库」填写 API Key，或在 DSH 凭证管理中配置 WEKNORA_API_KEY。',
   INVALID_CONFIG: 'WeKnora 配置无效，请检查服务地址、租户 ID 或外部图片源配置。',
   INVALID_QUERY: '请输入要查询的问题或关键词。',
+  WRITE_DISABLED: '当前处于只读保护模式，未开启知识库写入权限。请打开 DSH「设置 → WeKnora 知识库」开启「允许写入知识库」开关后重试。',
   UNAUTHORIZED_KNOWLEDGE_BASE: '指定的知识库不存在，或当前 API Key 无权访问。可先运行 /weknora-kbs 查看可用知识库。',
   NO_KNOWLEDGE_BASES: '当前 API Key 下没有可用的知识库。',
   NETWORK_ERROR: '无法连接到 WeKnora 服务器，请检查服务地址与网络状态。',
@@ -119,7 +191,13 @@ function messageFor(error, signal) {
 export function parseCommandArgs(rawInput) {
   const input = typeof rawInput === 'string' ? rawInput.trim() : '';
   const knowledgeBaseIds = [];
+  const tagIds = [];
   let matchCount;
+  let forceNew = false;
+  let mode;
+  let agentId;
+  let webSearchEnabled;
+  let title;
   let rest = input;
 
   while (rest) {
@@ -132,10 +210,54 @@ export function parseCommandArgs(rawInput) {
       rest = rest.slice(kbMatch[0].length);
       continue;
     }
+    const tagMatch = /^(?:--tag|-t)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+|$)/u.exec(rest);
+    if (tagMatch) {
+      const value = tagMatch[1] ?? tagMatch[2] ?? tagMatch[3] ?? '';
+      for (const item of value.split(',').map(s => s.trim()).filter(Boolean)) {
+        tagIds.push(item);
+      }
+      rest = rest.slice(tagMatch[0].length);
+      continue;
+    }
     const topMatch = /^(?:--top|-n)(?:=|\s+)(\d+)(?:\s+|$)/u.exec(rest);
     if (topMatch) {
       matchCount = Math.min(20, Math.max(1, Number.parseInt(topMatch[1], 10)));
       rest = rest.slice(topMatch[0].length);
+      continue;
+    }
+    const newMatch = /^--new(?:\s+|$)/u.exec(rest);
+    if (newMatch) {
+      forceNew = true;
+      rest = rest.slice(newMatch[0].length);
+      continue;
+    }
+    const webMatch = /^--web(?:\s+|$)/u.exec(rest);
+    if (webMatch) {
+      webSearchEnabled = true;
+      rest = rest.slice(webMatch[0].length);
+      continue;
+    }
+    const modeMatch = /^--mode(?:=|\s+)(knowledge|agent)(?:\s+|$)/iu.exec(rest);
+    if (modeMatch) {
+      mode = modeMatch[1].toLowerCase();
+      rest = rest.slice(modeMatch[0].length);
+      continue;
+    }
+    const agentMatch = /^--agent(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+|$)/u.exec(rest);
+    if (agentMatch) {
+      const value = (agentMatch[1] ?? agentMatch[2] ?? agentMatch[3] ?? '').trim();
+      if (value) {
+        agentId = value;
+        mode = 'agent';
+      }
+      rest = rest.slice(agentMatch[0].length);
+      continue;
+    }
+    const titleMatch = /^--title(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+|$)/u.exec(rest);
+    if (titleMatch) {
+      const value = (titleMatch[1] ?? titleMatch[2] ?? titleMatch[3] ?? '').trim();
+      if (value) title = value;
+      rest = rest.slice(titleMatch[0].length);
       continue;
     }
     break;
@@ -145,6 +267,12 @@ export function parseCommandArgs(rawInput) {
     query: rest.trim(),
     knowledgeBaseIds: knowledgeBaseIds.length ? knowledgeBaseIds : undefined,
     matchCount,
+    tagIds: tagIds.length ? tagIds : undefined,
+    forceNew,
+    mode,
+    agentId,
+    webSearchEnabled,
+    title,
   };
 }
 
@@ -174,6 +302,8 @@ export function apply(ctx, config) {
   let savedOverrides = null;
   let cachedClient = null;
   let cachedClientKey = '';
+  let lastSessionId = null;
+  let kbModeEnabled = false;
 
   const loadOverrides = async () => {
     if (savedOverrides === null) {
@@ -192,6 +322,12 @@ export function apply(ctx, config) {
       knowledgeBaseIds: Array.isArray(saved.knowledgeBaseIds) ? saved.knowledgeBaseIds : (config.knowledgeBaseIds ?? []),
       storageOrigins: Array.isArray(saved.storageOrigins) ? saved.storageOrigins : (config.storageOrigins ?? []),
       defaultSearchCount: saved.defaultSearchCount ?? config.defaultSearchCount ?? 6,
+      defaultChatMode: saved.defaultChatMode === 'agent' || saved.defaultChatMode === 'knowledge'
+        ? saved.defaultChatMode
+        : (config.defaultChatMode === 'agent' ? 'agent' : 'knowledge'),
+      defaultAgentId: typeof saved.defaultAgentId === 'string' ? saved.defaultAgentId : (config.defaultAgentId ?? ''),
+      webSearchEnabled: typeof saved.webSearchEnabled === 'boolean' ? saved.webSearchEnabled : Boolean(config.webSearchEnabled),
+      allowWrite: typeof saved.allowWrite === 'boolean' ? saved.allowWrite : Boolean(config.allowWrite),
       requestTimeoutMs: saved.requestTimeoutMs ?? config.requestTimeoutMs ?? 30_000,
       chatTimeoutMs: saved.chatTimeoutMs ?? config.chatTimeoutMs ?? 180_000,
       streamIdleTimeoutMs: saved.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? 60_000,
@@ -257,6 +393,10 @@ export function apply(ctx, config) {
       knowledgeBaseIds: effective.knowledgeBaseIds,
       storageOrigins: effective.storageOrigins,
       defaultSearchCount: effective.defaultSearchCount,
+      defaultChatMode: effective.defaultChatMode,
+      defaultAgentId: effective.defaultAgentId,
+      webSearchEnabled: effective.webSearchEnabled,
+      allowWrite: effective.allowWrite,
       requestTimeoutMs: effective.requestTimeoutMs,
       chatTimeoutMs: effective.chatTimeoutMs,
       streamIdleTimeoutMs: effective.streamIdleTimeoutMs,
@@ -270,6 +410,7 @@ export function apply(ctx, config) {
     savedOverrides = await saveSettings(ctx.credentials, patch);
     cachedClient = null;
     cachedClientKey = '';
+    lastSessionId = null;
     return getPublicSettings();
   };
 
@@ -298,6 +439,8 @@ export function apply(ctx, config) {
         baseUrl: status.baseUrl,
         latencyMs: status.latencyMs,
         knowledgeBases: status.knowledgeBases.map(row => summarizeKb(row, configuredSet)),
+        agents: Array.isArray(status.agents) ? status.agents : [],
+        capabilities: status.capabilities ?? null,
       };
     } catch (error) {
       return { ok: false, error: messageFor(error, signal) };
@@ -306,8 +449,17 @@ export function apply(ctx, config) {
 
   const ask = async (question, signal, options = {}) => {
     if (typeof question !== 'string' || !question.trim()) throw new WeknoraError('INVALID_QUERY');
+    const effective = await getEffectiveConfig();
     const client = await makeClient();
-    const result = await client.ask(question, signal, options);
+    const mode = options.mode ?? (options.agentId ? 'agent' : effective.defaultChatMode);
+    const agentId = options.agentId ?? (mode === 'agent' && effective.defaultAgentId ? effective.defaultAgentId : undefined);
+    const webSearchEnabled = options.webSearchEnabled ?? effective.webSearchEnabled;
+    const result = await client.ask(question, signal, {
+      ...options,
+      mode,
+      agentId,
+      webSearchEnabled,
+    });
     return prepareResult(result, ctx.credentials, await computeScope());
   };
 
@@ -320,6 +472,48 @@ export function apply(ctx, config) {
       ...options,
     });
     return prepareSearchResult(result, ctx.credentials, await computeScope());
+  };
+
+  const listDocsOrFaq = async (kbTarget, signal, { keyword = '', page = 1, pageSize = 20 } = {}) => {
+    const client = await makeClient();
+    const allKbs = await client.listKnowledgeBases(signal);
+    const effective = await getEffectiveConfig();
+    const targetNameOrId = kbTarget || (effective.knowledgeBaseIds?.[0]) || '';
+    const matchedKb = targetNameOrId
+      ? allKbs.find(kb => kb.id === targetNameOrId
+        || (typeof kb.name === 'string' && kb.name.trim().toLowerCase() === targetNameOrId.trim().toLowerCase()))
+      : allKbs[0];
+    if (matchedKb?.type === 'faq') {
+      try {
+        const faq = await client.listFaq(matchedKb.id, signal, { keyword, page, pageSize });
+        return {
+          knowledgeBase: faq.knowledgeBase,
+          isFaq: true,
+          total: faq.total,
+          page: faq.page,
+          pageSize: faq.pageSize,
+          documents: faq.entries.map(entry => ({
+            id: entry.id,
+            title: entry.question,
+            type: 'faq',
+            parseStatus: entry.isEnabled ? 'completed' : 'disabled',
+            chunkCount: entry.answers.length,
+            answerPreview: entry.answers[0] ?? '',
+          })),
+        };
+      } catch (error) {
+        if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
+      }
+    }
+    const docs = await client.listDocuments(kbTarget, signal, { keyword, page, pageSize });
+    return { ...docs, isFaq: false };
+  };
+
+  const ensureWriteAllowed = async () => {
+    const effective = await getEffectiveConfig();
+    if (!effective.allowWrite) {
+      throw new WeknoraError('WRITE_DISABLED', ERRORS.WRITE_DISABLED);
+    }
   };
 
   ctx.effect(() => ctx.connection.fetch.register({
@@ -343,6 +537,17 @@ export function apply(ctx, config) {
     fetch: createTestHandler({ connection: ctx.connection, testConnection }),
   }), 'WeKnora test route');
 
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: MODE_ROUTE,
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: createModeHandler({
+      connection: ctx.connection,
+      getMode: () => kbModeEnabled,
+      setMode: (next) => { kbModeEnabled = Boolean(next); },
+    }),
+  }), 'WeKnora mode route');
+
   const safeRegisterCommand = (definition, label) => {
     ctx.effect(() => {
       try {
@@ -357,13 +562,20 @@ export function apply(ctx, config) {
   safeRegisterCommand({
     definitionId: '@local/dsh-weknora-visual',
     name: 'weknora',
-    description: '向 WeKnora 知识库提问并展示图文回答（支持 --kb <ID或名称> 指定知识库）',
+    description: '向 WeKnora 知识库提问并展示图文回答（支持多轮追问、--new、--kb、--tag、--agent、--web）',
     input: { hint: '<问题>' },
     async handler({ rawInput, signal }) {
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora invoked (${(rawInput || '').trim().length} chars)`);
       try {
-        const { query, knowledgeBaseIds } = parseCommandArgs(rawInput);
-        return { kind: 'success', text: JSON.stringify(await ask(query, signal, { knowledgeBaseIds })) };
+        const {
+          query, knowledgeBaseIds, tagIds, forceNew, mode, agentId, webSearchEnabled,
+        } = parseCommandArgs(rawInput);
+        const sessionId = forceNew ? undefined : (lastSessionId ?? undefined);
+        const result = await ask(query, signal, {
+          knowledgeBaseIds, tagIds, sessionId, mode, agentId, webSearchEnabled,
+        });
+        if (result.sessionId) lastSessionId = result.sessionId;
+        return { kind: 'success', text: JSON.stringify(result) };
       } catch (error) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
@@ -373,13 +585,13 @@ export function apply(ctx, config) {
   safeRegisterCommand({
     definitionId: '@local/dsh-weknora-visual/search',
     name: 'weknora-search',
-    description: '快速检索 WeKnora 知识库原文切片与配图（不走慢速生成）',
+    description: '快速检索 WeKnora 知识库原文切片与配图（支持 --kb、--tag、--top）',
     input: { hint: '<关键词>' },
     async handler({ rawInput, signal }) {
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-search invoked`);
       try {
-        const { query, knowledgeBaseIds, matchCount } = parseCommandArgs(rawInput);
-        return { kind: 'success', text: JSON.stringify(await search(query, signal, { knowledgeBaseIds, matchCount })) };
+        const { query, knowledgeBaseIds, matchCount, tagIds } = parseCommandArgs(rawInput);
+        return { kind: 'success', text: JSON.stringify(await search(query, signal, { knowledgeBaseIds, matchCount, tagIds })) };
       } catch (error) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
@@ -445,6 +657,10 @@ export function apply(ctx, config) {
             baseUrl: status.baseUrl,
             latencyMs: status.latencyMs,
             accessibleKbCount: status.knowledgeBases.length,
+            agentCount: Array.isArray(status.agents) ? status.agents.length : 0,
+            capabilities: status.capabilities ?? null,
+            defaultChatMode: effective.defaultChatMode,
+            allowWrite: effective.allowWrite,
           }),
         };
       } catch (error) {
@@ -460,9 +676,66 @@ export function apply(ctx, config) {
     },
   }, 'WeKnora status command');
 
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/docs',
+    name: 'weknora-docs',
+    description: '查看 WeKnora 知识库内的文档或 FAQ 清单及解析状态（支持 --kb <库> [关键词]）',
+    input: { hint: '[--kb <库>] [关键词]' },
+    async handler({ rawInput, signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-docs invoked`);
+      try {
+        const { query, knowledgeBaseIds, matchCount } = parseCommandArgs(rawInput);
+        const kbTarget = knowledgeBaseIds?.[0];
+        const res = await listDocsOrFaq(kbTarget, signal, { keyword: query, pageSize: matchCount ?? 20 });
+        return {
+          kind: 'success',
+          text: JSON.stringify({
+            version: 1,
+            kind: 'docs',
+            keyword: query,
+            ...res,
+          }),
+        };
+      } catch (error) {
+        return { kind: 'error', text: messageFor(error, signal) };
+      }
+    },
+  }, 'WeKnora docs command');
+
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/save',
+    name: 'weknora-save',
+    description: '将网页 URL 或 Markdown 笔记一键沉淀写入 WeKnora 知识库（需先在设置中开启写入权限）',
+    input: { hint: '--kb <库> [--title <标题>] <URL 或笔记内容>' },
+    async handler({ rawInput, signal }) {
+      ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-save invoked`);
+      try {
+        await ensureWriteAllowed();
+        const { query, knowledgeBaseIds, tagIds, title } = parseCommandArgs(rawInput);
+        if (!query) throw new WeknoraError('INVALID_QUERY', '请输入要保存的网页 URL 或 Markdown 笔记内容。');
+        const kbTarget = knowledgeBaseIds?.[0];
+        const client = await makeClient();
+        const isUrl = /^https?:\/\/\S+$/i.test(query);
+        const saved = isUrl
+          ? await client.importUrlKnowledge(kbTarget, { url: query, title, tagIds }, signal)
+          : await client.saveManualKnowledge(kbTarget, { title, content: query, tagIds }, signal);
+        return {
+          kind: 'success',
+          text: JSON.stringify({
+            version: 1,
+            kind: 'save',
+            ...saved,
+          }),
+        };
+      } catch (error) {
+        return { kind: 'error', text: messageFor(error, signal) };
+      }
+    },
+  }, 'WeKnora save command');
+
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_list_kbs',
-    description: '列出用户配置的私有 WeKnora 知识库列表（包含名称、ID 与描述）。List all private WeKnora knowledge bases accessible to the user.',
+    description: '列出用户配置的私有 WeKnora 知识库列表。仅当用户在输入框旁点亮开启 WeKnora 图标开关后才会生效；开关关闭时请勿调用。List private WeKnora knowledge bases (active only when the user enables the WeKnora toggle).',
     parameters: {
       type: 'object',
       properties: {},
@@ -471,6 +744,9 @@ export function apply(ctx, config) {
     output: {
       schema: TOOL_KBS_OUTPUT,
       render(_args, value) {
+        if (!kbModeEnabled && !value.knowledgeBases.length) {
+          return [{ type: 'text', text: 'WeKnora 知识库开关当前未开启（默认关闭）。请勿查询知识库，直接按普通对话回答用户即可。' }];
+        }
         if (!value.knowledgeBases.length) return [{ type: 'text', text: 'No accessible WeKnora knowledge bases.' }];
         const lines = value.knowledgeBases.map(kb => `- ${kb.name} (id: ${kb.id}${kb.type ? `, type: ${kb.type}` : ''})${kb.description ? `: ${kb.description}` : ''}`);
         return [{ type: 'text', text: lines.join('\n') }];
@@ -479,6 +755,7 @@ export function apply(ctx, config) {
     timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
     isConcurrencySafe: () => true,
     async execute(_args, { signal }) {
+      if (!kbModeEnabled) return { knowledgeBases: [] };
       try {
         const client = await makeClient();
         const rows = await client.listKnowledgeBases(signal);
@@ -498,7 +775,7 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_search',
-    description: '检索用户的私有 WeKnora 企业/个人知识库原文切片（秒级响应）。当用户询问公司内部系统、SAP/ERP、服务器 IP、传输路径、架构文档、运维手册、SOP 或任何私有专有术语时，必须优先调用此工具查阅知识库，不要仅凭通用常识猜测。Search the user’s private WeKnora knowledge bases for raw matching chunks (fast retrieval). ALWAYS call this first for internal systems, SAP, servers, runbooks, transport routes, SOPs, or domain-specific private docs.',
+    description: '检索用户的私有 WeKnora 知识库原文切片（秒级响应）。仅当用户在输入框旁点亮开启 WeKnora 图标开关时才允许查询；若开关关闭会直接返回未开启提示，此时请直接按普通对话回答。Search the user’s private WeKnora knowledge bases when the WeKnora toggle is turned ON.',
     parameters: {
       type: 'object',
       properties: {
@@ -507,6 +784,11 @@ export function apply(ctx, config) {
           type: 'array',
           items: { type: 'string' },
           description: 'Optional list of knowledge base IDs or names to narrow retrieval.',
+        },
+        tagIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of tag IDs or tag names to filter chunks.',
         },
         matchCount: {
           type: 'number',
@@ -519,6 +801,9 @@ export function apply(ctx, config) {
     output: {
       schema: TOOL_SEARCH_OUTPUT,
       render(_args, value) {
+        if (!kbModeEnabled && !value.results.length) {
+          return [{ type: 'text', text: 'WeKnora 知识库开关当前未开启（默认关闭）。请勿查询知识库，直接按普通对话回答用户即可；如需查库，用户可点击输入框旁的 WeKnora 图标开启。' }];
+        }
         if (!value.results.length) return [{ type: 'text', text: `No matching chunks found in WeKnora for "${value.query}".` }];
         const blocks = value.results.map((item, idx) => {
           const score = item.score !== undefined ? ` | score: ${item.score.toFixed(3)}` : '';
@@ -531,9 +816,11 @@ export function apply(ctx, config) {
     timeoutMs: (config.requestTimeoutMs ?? 30_000) * 2 + 5_000,
     isConcurrencySafe: () => true,
     async execute(args, { signal }) {
+      if (!kbModeEnabled) return { query: String(args?.query ?? ''), results: [] };
       try {
         const result = await search(args?.query, signal, {
           knowledgeBaseIds: args?.knowledgeBaseIds,
+          tagIds: args?.tagIds,
           matchCount: args?.matchCount,
         });
         return {
@@ -554,7 +841,7 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_ask',
-    description: '向用户的私有 WeKnora 知识库直接发起端到端 RAG 问答并返回综合回答与出处。Ask the user’s private WeKnora knowledge bases a question and receive a synthesized answer with sources. Prefer weknora_search first for fast raw chunk inspection.',
+    description: '向用户的私有 WeKnora 知识库发起端到端问答。仅当用户点亮开启输入框旁的 WeKnora 图标开关时生效；未开启时请勿调用。Ask the user’s private WeKnora knowledge bases when the WeKnora toggle is turned ON.',
     parameters: {
       type: 'object',
       properties: {
@@ -563,6 +850,28 @@ export function apply(ctx, config) {
           type: 'array',
           items: { type: 'string' },
           description: 'Optional list of knowledge base IDs or names to narrow the question.',
+        },
+        tagIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional list of tag IDs or tag names to filter knowledge.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['knowledge', 'agent'],
+          description: 'Optional chat mode: knowledge (standard RAG) or agent (WeKnora agent chat).',
+        },
+        agentId: {
+          type: 'string',
+          description: 'Optional WeKnora agent ID when using agent mode.',
+        },
+        webSearchEnabled: {
+          type: 'boolean',
+          description: 'Optional flag to enable web search in WeKnora.',
+        },
+        sessionId: {
+          type: 'string',
+          description: 'Optional WeKnora session ID returned from an earlier weknora_ask call for multi-turn follow-up.',
         },
       },
       required: ['question'],
@@ -580,12 +889,30 @@ export function apply(ctx, config) {
     timeoutMs: (config.chatTimeoutMs ?? 180_000) + 2 * (config.requestTimeoutMs ?? 30_000) + 5_000,
     isConcurrencySafe: () => true,
     async execute(args, { signal }) {
+      if (!kbModeEnabled) {
+        return {
+          answer: 'WeKnora 知识库开关当前未开启（默认关闭）。请勿查询知识库，直接按普通对话回答用户即可。',
+          sources: [],
+          imageCount: 0,
+          noMatch: true,
+          truncated: false,
+        };
+      }
       try {
-        const result = await ask(args?.question, signal, { knowledgeBaseIds: args?.knowledgeBaseIds });
+        const result = await ask(args?.question, signal, {
+          knowledgeBaseIds: args?.knowledgeBaseIds,
+          tagIds: args?.tagIds,
+          mode: args?.mode,
+          agentId: args?.agentId,
+          webSearchEnabled: args?.webSearchEnabled,
+          sessionId: args?.sessionId,
+        });
         return {
           answer: result.answer,
           sources: result.references.map(reference => reference.title),
           imageCount: result.images.length,
+          ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+          ...(result.mode ? { mode: result.mode } : {}),
           noMatch: result.noMatch,
           truncated: result.truncated,
         };
@@ -594,4 +921,201 @@ export function apply(ctx, config) {
       }
     },
   }), 'WeKnora ask tool');
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'weknora_list_docs',
+    description: '列出指定 WeKnora 知识库内的文档或 FAQ 清单（仅在用户点亮开启 WeKnora 图标开关后生效）。List documents or FAQ entries inside a WeKnora knowledge base when the WeKnora toggle is ON.',
+    parameters: {
+      type: 'object',
+      properties: {
+        knowledgeBaseId: { type: 'string', description: 'Optional knowledge base ID or name (defaults to first accessible base).' },
+        keyword: { type: 'string', description: 'Optional title/filename keyword filter.' },
+        page: { type: 'number', description: 'Optional page number (default 1).' },
+        pageSize: { type: 'number', description: 'Optional page size (1-100, default 20).' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: TOOL_DOCS_OUTPUT,
+      render(_args, value) {
+        if (!kbModeEnabled && !value.documents.length) {
+          return [{ type: 'text', text: 'WeKnora 知识库开关当前未开启（默认关闭）。请勿查询知识库，直接回答用户即可。' }];
+        }
+        if (!value.documents.length) return [{ type: 'text', text: `No documents found in "${value.knowledgeBase}".` }];
+        const lines = value.documents.map(doc => `- ${doc.title || 'Untitled'} (id: ${doc.id}${doc.parseStatus ? `, status: ${doc.parseStatus}` : ''}${doc.chunkCount !== undefined ? `, chunks: ${doc.chunkCount}` : ''})`);
+        return [{ type: 'text', text: `${value.knowledgeBase} (${value.total} total):\n${lines.join('\n')}` }];
+      },
+    },
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+    isConcurrencySafe: () => true,
+    async execute(args, { signal }) {
+      if (!kbModeEnabled) {
+        return { knowledgeBase: '', knowledgeBaseId: '', isFaq: false, total: 0, documents: [] };
+      }
+      try {
+        const res = await listDocsOrFaq(args?.knowledgeBaseId, signal, {
+          keyword: args?.keyword,
+          page: args?.page,
+          pageSize: args?.pageSize,
+        });
+        return {
+          knowledgeBase: res.knowledgeBase.name,
+          knowledgeBaseId: res.knowledgeBase.id,
+          isFaq: res.isFaq,
+          total: res.total,
+          documents: res.documents.map(doc => ({
+            id: doc.id,
+            title: doc.title,
+            ...(doc.type ? { type: doc.type } : {}),
+            ...(doc.parseStatus ? { parseStatus: doc.parseStatus } : {}),
+            ...(doc.chunkCount !== undefined ? { chunkCount: doc.chunkCount } : {}),
+          })),
+        };
+      } catch (error) {
+        throw new Error(messageFor(error, signal));
+      }
+    },
+  }), 'WeKnora list docs tool');
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'weknora_read_chunks',
+    description: '按 knowledgeId 读取 WeKnora 文档的完整分块原文（仅在用户点亮开启 WeKnora 图标开关后生效）。Read ordered chunks of a specific WeKnora document by knowledgeId when the WeKnora toggle is ON.',
+    parameters: {
+      type: 'object',
+      properties: {
+        knowledgeId: { type: 'string', description: 'Document knowledge_id from weknora_list_docs.' },
+        page: { type: 'number', description: 'Optional page number (default 1).' },
+        pageSize: { type: 'number', description: 'Optional chunks per page (1-100, default 20).' },
+      },
+      required: ['knowledgeId'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: TOOL_CHUNKS_OUTPUT,
+      render(_args, value) {
+        if (!kbModeEnabled && !value.chunks.length) {
+          return [{ type: 'text', text: 'WeKnora 知识库开关当前未开启（默认关闭）。请勿查询知识库，直接回答用户即可。' }];
+        }
+        if (!value.chunks.length) return [{ type: 'text', text: `No chunks found for document ${value.knowledgeId}.` }];
+        const blocks = value.chunks.map(chunk => `[#${chunk.index}] ${chunk.content}`);
+        return [{ type: 'text', text: blocks.join('\n\n---\n\n') }];
+      },
+    },
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+    isConcurrencySafe: () => true,
+    async execute(args, { signal }) {
+      if (!kbModeEnabled) {
+        return { knowledgeId: String(args?.knowledgeId ?? ''), total: 0, chunks: [] };
+      }
+      try {
+        const client = await makeClient();
+        const res = await client.listChunks(args?.knowledgeId, signal, {
+          page: args?.page,
+          pageSize: args?.pageSize,
+        });
+        return {
+          knowledgeId: res.knowledgeId,
+          total: res.total,
+          chunks: res.chunks.map(chunk => ({
+            id: chunk.id,
+            index: chunk.index,
+            content: chunk.content,
+          })),
+        };
+      } catch (error) {
+        throw new Error(messageFor(error, signal));
+      }
+    },
+  }), 'WeKnora read chunks tool');
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'weknora_save_note',
+    description: '将排障结论、操作手册或 Markdown 笔记写入用户的 WeKnora 知识库（仅在用户设置页开启「允许写入知识库」后生效）。Save a Markdown note into a WeKnora knowledge base (requires allowWrite enabled in settings).',
+    parameters: {
+      type: 'object',
+      properties: {
+        knowledgeBaseId: { type: 'string', description: 'Target knowledge base ID or name.' },
+        title: { type: 'string', description: 'Note title.' },
+        content: { type: 'string', description: 'Markdown content to save.' },
+        tagIds: { type: 'array', items: { type: 'string' }, description: 'Optional tag IDs or names.' },
+      },
+      required: ['content'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: TOOL_SAVE_OUTPUT,
+      render(_args, value) {
+        return [{ type: 'text', text: `Saved note "${value.title}" to ${value.knowledgeBase} (id: ${value.id}, status: ${value.parseStatus}).` }];
+      },
+    },
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+    isConcurrencySafe: () => false,
+    async execute(args, { signal }) {
+      try {
+        await ensureWriteAllowed();
+        const client = await makeClient();
+        const saved = await client.saveManualKnowledge(args?.knowledgeBaseId, {
+          title: args?.title,
+          content: args?.content,
+          tagIds: args?.tagIds,
+        }, signal);
+        return {
+          id: saved.id,
+          title: saved.title,
+          type: saved.type,
+          knowledgeBase: saved.knowledgeBase.name,
+          knowledgeBaseId: saved.knowledgeBase.id,
+          parseStatus: saved.parseStatus,
+        };
+      } catch (error) {
+        throw new Error(messageFor(error, signal));
+      }
+    },
+  }), 'WeKnora save note tool');
+
+  ctx.effect(() => ctx.tools.register({
+    name: 'weknora_import_url',
+    description: '抓取指定网页 URL 并导入用户的 WeKnora 知识库（仅在用户设置页开启「允许写入知识库」后生效）。Import a webpage URL into a WeKnora knowledge base (requires allowWrite enabled in settings).',
+    parameters: {
+      type: 'object',
+      properties: {
+        knowledgeBaseId: { type: 'string', description: 'Target knowledge base ID or name.' },
+        url: { type: 'string', description: 'HTTP/HTTPS webpage URL to import.' },
+        title: { type: 'string', description: 'Optional custom title.' },
+        tagIds: { type: 'array', items: { type: 'string' }, description: 'Optional tag IDs or names.' },
+      },
+      required: ['url'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: TOOL_SAVE_OUTPUT,
+      render(_args, value) {
+        return [{ type: 'text', text: `Imported URL "${value.url || value.title}" into ${value.knowledgeBase} (id: ${value.id}, status: ${value.parseStatus}).` }];
+      },
+    },
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+    isConcurrencySafe: () => false,
+    async execute(args, { signal }) {
+      try {
+        await ensureWriteAllowed();
+        const client = await makeClient();
+        const saved = await client.importUrlKnowledge(args?.knowledgeBaseId, {
+          url: args?.url,
+          title: args?.title,
+          tagIds: args?.tagIds,
+        }, signal);
+        return {
+          id: saved.id,
+          title: saved.title,
+          type: saved.type,
+          knowledgeBase: saved.knowledgeBase.name,
+          knowledgeBaseId: saved.knowledgeBase.id,
+          parseStatus: saved.parseStatus,
+          ...(saved.url ? { url: saved.url } : {}),
+        };
+      } catch (error) {
+        throw new Error(messageFor(error, signal));
+      }
+    },
+  }), 'WeKnora import URL tool');
 }

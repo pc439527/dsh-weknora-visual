@@ -2,21 +2,50 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apply, Config, parseCommandArgs } from '../index.js';
 
-test('parses --kb / -k and --top / -n flags cleanly from command input', () => {
+test('parses --kb, --top, --tag, --new, --agent, --web, and --title flags cleanly from command input', () => {
   assert.deepEqual(parseCommandArgs('sap ecc 有哪些服务器？'), {
     query: 'sap ecc 有哪些服务器？',
     knowledgeBaseIds: undefined,
     matchCount: undefined,
+    tagIds: undefined,
+    forceNew: false,
+    mode: undefined,
+    agentId: undefined,
+    webSearchEnabled: undefined,
+    title: undefined,
   });
-  assert.deepEqual(parseCommandArgs('--kb kb-one,kb-two --top 8 ss4 传输路线'), {
+  assert.deepEqual(parseCommandArgs('--kb kb-one,kb-two --top 8 --tag 网络,SAP ss4 传输路线'), {
     query: 'ss4 传输路线',
     knowledgeBaseIds: ['kb-one', 'kb-two'],
     matchCount: 8,
+    tagIds: ['网络', 'SAP'],
+    forceNew: false,
+    mode: undefined,
+    agentId: undefined,
+    webSearchEnabled: undefined,
+    title: undefined,
   });
-  assert.deepEqual(parseCommandArgs('-k "SAP 运维手册" -n 30 查询端口'), {
+  assert.deepEqual(parseCommandArgs('--new --agent ops-bot --web -k "SAP 运维手册" -n 30 查询端口'), {
     query: '查询端口',
     knowledgeBaseIds: ['SAP 运维手册'],
     matchCount: 20,
+    tagIds: undefined,
+    forceNew: true,
+    mode: 'agent',
+    agentId: 'ops-bot',
+    webSearchEnabled: true,
+    title: undefined,
+  });
+  assert.deepEqual(parseCommandArgs('--kb kb-1 --title "排障结论" -t 运维 # 笔记内容'), {
+    query: '# 笔记内容',
+    knowledgeBaseIds: ['kb-1'],
+    matchCount: undefined,
+    tagIds: ['运维'],
+    forceNew: false,
+    mode: undefined,
+    agentId: undefined,
+    webSearchEnabled: undefined,
+    title: '排障结论',
   });
 });
 
@@ -57,13 +86,41 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     '/api/weknora-visual/settings',
     '/api/weknora-visual/test',
   ]);
-  assert.deepEqual([...registeredCommands.keys()].sort(), ['weknora', 'weknora-kbs', 'weknora-search', 'weknora-status']);
+  assert.deepEqual([...registeredCommands.keys()].sort(), [
+    'weknora',
+    'weknora-docs',
+    'weknora-kbs',
+    'weknora-save',
+    'weknora-search',
+    'weknora-status',
+  ]);
   // Every registered command has a unique definitionId.
   const defIds = new Set([...registeredCommands.values()].map(cmd => cmd.definitionId));
-  assert.equal(defIds.size, 4);
-  assert.deepEqual([...registeredTools.keys()].sort(), ['weknora_ask', 'weknora_list_kbs', 'weknora_search']);
+  assert.equal(defIds.size, 6);
+  assert.deepEqual([...registeredTools.keys()].sort(), [
+    'weknora_ask',
+    'weknora_import_url',
+    'weknora_list_docs',
+    'weknora_list_kbs',
+    'weknora_read_chunks',
+    'weknora_save_note',
+    'weknora_search',
+  ]);
 
-  // Settings route requires browser auth, persists updates, and never leaks raw apiKey.
+  // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
+  const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
+  assert.equal(saveCmdRes.kind, 'error');
+  assert.match(saveCmdRes.text, /只读保护/);
+  await assert.rejects(
+    registeredTools.get('weknora_save_note').execute({ content: 'secret note' }, {}),
+    /只读保护/,
+  );
+  await assert.rejects(
+    registeredTools.get('weknora_import_url').execute({ url: 'https://example.com' }, {}),
+    /只读保护/,
+  );
+
+  // Settings route requires browser auth, persists updates (including Phase 1/2 flags), and never leaks raw apiKey.
   const settingsFetch = registeredRoutes.get('/api/weknora-visual/settings').fetch;
   assert.equal((await settingsFetch(new Request('http://localhost/api/weknora-visual/settings'))).status, 401);
 
@@ -74,6 +131,10 @@ test('registers unique command definitionIds, all routes/tools, and persists set
       baseUrl: 'https://weknora.example.com/api/v1',
       apiKey: 'sk-super-secret-1234',
       knowledgeBaseIds: ['kb-1'],
+      defaultChatMode: 'agent',
+      defaultAgentId: 'agent-ops',
+      webSearchEnabled: true,
+      allowWrite: true,
     }),
   }));
   assert.equal(postRes.status, 200);
@@ -82,5 +143,9 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   assert.equal(savedJson.settings.baseUrl, 'https://weknora.example.com/api/v1');
   assert.equal(savedJson.settings.apiKeyConfigured, true);
   assert.equal(savedJson.settings.apiKeyMasked, 'sk-s••••1234');
+  assert.equal(savedJson.settings.defaultChatMode, 'agent');
+  assert.equal(savedJson.settings.defaultAgentId, 'agent-ops');
+  assert.equal(savedJson.settings.webSearchEnabled, true);
+  assert.equal(savedJson.settings.allowWrite, true);
   assert.doesNotMatch(JSON.stringify(savedJson), /sk-super-secret-1234/);
 });

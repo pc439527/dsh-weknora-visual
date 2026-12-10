@@ -27,18 +27,31 @@ function stream(source, fragmented = false) {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
 }
 
-function stub({ settings = {}, knowledgeBases = rows, chat, search, hybridSearch, image, session = { id: 'session-one' } } = {}) {
+function stub({
+  settings = {}, knowledgeBases = rows, chat, agentChat, search, hybridSearch, image,
+  agents, tags, documents, chunks, saveManual, importUrl, capabilities, faq,
+  session = { id: 'session-one' },
+} = {}) {
   const calls = [];
   const client = createWeknoraClient({ ...config, ...settings }, async (uri, init) => {
     const url = new URL(uri);
     calls.push({ url, ...init });
     if (url.pathname === '/deploy/api/v1/knowledge-bases') return envelope(knowledgeBases);
-    if (url.pathname === '/deploy/api/v1/sessions') return envelope(session);
-    if (url.pathname === '/deploy/api/v1/knowledge-chat/session-one' && chat) return chat();
+    if (url.pathname === '/deploy/api/v1/sessions') return envelope(typeof session === 'function' ? session(calls) : session);
+    if (url.pathname === '/deploy/api/v1/agents' && agents) return agents(url, init);
+    if (url.pathname === '/deploy/api/v1/system/capabilities' && capabilities) return capabilities(url, init);
+    if (/^\/deploy\/api\/v1\/knowledge-chat\/[^/]+$/.test(url.pathname) && chat) return chat(url, init);
+    if (/^\/deploy\/api\/v1\/agent-chat\/[^/]+$/.test(url.pathname) && agentChat) return agentChat(url, init);
     if (url.pathname === '/deploy/api/v1/knowledge-search' && search) return search(url, init);
     if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/hybrid-search$/.test(url.pathname) && hybridSearch) {
       return hybridSearch(url, init);
     }
+    if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/tags$/.test(url.pathname) && tags) return tags(url, init);
+    if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/knowledge$/.test(url.pathname) && documents) return documents(url, init);
+    if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/knowledge\/manual$/.test(url.pathname) && saveManual) return saveManual(url, init);
+    if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/knowledge\/url$/.test(url.pathname) && importUrl) return importUrl(url, init);
+    if (/^\/deploy\/api\/v1\/knowledge-bases\/[^/]+\/faq$/.test(url.pathname) && faq) return faq(url, init);
+    if (/^\/deploy\/api\/v1\/chunks\/[^/]+$/.test(url.pathname) && chunks) return chunks(url, init);
     return image ? image(url, init) : new Response(null, { status: 404 });
   });
   return { calls, client };
@@ -97,7 +110,7 @@ test('caches KBs, narrows requests and preserves fragmented Markdown, references
       ],
     }],
     knowledgeBases: [{ id: 'kb-one', name: 'Guide' }],
-    assistantMessageId: 'message-one', noMatch: false, truncated: true,
+    assistantMessageId: 'message-one', sessionId: 'session-one', mode: 'knowledge', noMatch: false, truncated: true,
   });
   // Cached KB list skips the second GET /knowledge-bases call.
   assert.deepEqual(calls.map(({ method, url }) => [method, url.pathname]), [
@@ -140,14 +153,21 @@ test('supports targeting knowledge bases by name or ID and pure retrieval with f
   assert.equal(fbRes.results[1].knowledgeBaseId, 'kb-one');
 });
 
-test('checks connectivity with forced KB refresh and latency', async () => {
-  const { calls, client } = stub();
+test('checks connectivity with forced KB refresh, latency, agents, and capabilities', async () => {
+  const { calls, client } = stub({
+    agents: () => envelope([{ id: 'builtin-quick', name: 'Quick Answer', is_builtin: true }]),
+    capabilities: () => envelope({ version: '1.8.0', vlm_enabled: true, agent_enabled: true, web_search_enabled: true, faq_enabled: false }),
+  });
   await client.listKnowledgeBases();
   const status = await client.checkConnection();
   assert.equal(status.ok, true);
   assert.equal(status.knowledgeBases.length, 2);
+  assert.equal(status.agents.length, 1);
+  assert.equal(status.agents[0].id, 'builtin-quick');
+  assert.deepEqual(status.capabilities, { version: '1.8.0', vlm: true, agent: true, webSearch: true, faq: false });
   assert.equal(typeof status.latencyMs, 'number');
-  assert.equal(calls.length, 2);
+  // 1st listKnowledgeBases + 2nd forced listKnowledgeBases + agents + capabilities
+  assert.equal(calls.length, 4);
 });
 
 test('fails closed for unauthorized, empty, or malformed KB hydration', async () => {
@@ -196,7 +216,8 @@ test('handles completion, graceful answer.done fallback, and sanitizes SSE error
 
   const { client, calls } = stub({ chat: () => stream(sse(message('answer', { content: 'No match.', data: { is_fallback: true } }), done)) });
   assert.deepEqual(await client.ask('Question'), {
-    answer: 'No match.', references: [], images: [], assistantMessageId: undefined, noMatch: true, truncated: false,
+    answer: 'No match.', references: [], images: [], assistantMessageId: undefined,
+    sessionId: 'session-one', mode: 'knowledge', noMatch: true, truncated: false,
     knowledgeBases: [{ id: 'kb-one', name: 'Guide' }, { id: 'kb-two', name: 'Handbook' }],
   });
   assert.deepEqual(JSON.parse(calls[2].body).knowledge_base_ids, ['kb-one', 'kb-two']);
@@ -309,4 +330,124 @@ test('rejects non-raster MIME and enforces both declared and streamed image limi
     const { client } = stub({ image: response });
     await assert.rejects(client.fetchImage(locator), hasCode(code));
   }
+});
+
+test('reuses sessionId for multi-turn chat and auto-recreates session on 404', async () => {
+  let sessionSeq = 0;
+  const { calls, client } = stub({
+    session: () => ({ id: `session-new-${++sessionSeq}` }),
+    chat: (url) => {
+      if (url.pathname.endsWith('/session-expired')) {
+        return new Response(JSON.stringify({ message: 'session not found' }), { status: 404 });
+      }
+      return stream(sse(message('answer', { content: 'Follow-up answer', done: true })));
+    },
+  });
+
+  // Reuse existing active session without POST /sessions.
+  const reused = await client.ask('Follow up', undefined, { sessionId: 'session-active' });
+  assert.equal(reused.sessionId, 'session-active');
+  assert.equal(reused.answer, 'Follow-up answer');
+  assert.deepEqual(calls.map(({ method, url }) => [method, url.pathname]), [
+    ['GET', '/deploy/api/v1/knowledge-bases'],
+    ['POST', '/deploy/api/v1/knowledge-chat/session-active'],
+  ]);
+
+  // Expired session (404) automatically creates a new session and retries once.
+  const recreated = await client.ask('Retry question', undefined, { sessionId: 'session-expired' });
+  assert.equal(recreated.sessionId, 'session-new-1');
+  assert.deepEqual(calls.slice(2).map(({ method, url }) => [method, url.pathname]), [
+    ['POST', '/deploy/api/v1/knowledge-chat/session-expired'],
+    ['POST', '/deploy/api/v1/sessions'],
+    ['POST', '/deploy/api/v1/knowledge-chat/session-new-1'],
+  ]);
+});
+
+test('routes agent-chat with agent_id, web_search_enabled, and resolves tag names to tag_ids', async () => {
+  const { calls, client } = stub({
+    tags: () => envelope([{ id: 'tag-net', name: '网络运维' }, { id: 'tag-sap', name: 'SAP' }]),
+    agentChat: () => stream(sse(message('answer', { content: 'Agent web answer', done: true }))),
+    search: () => envelope([{ knowledge_title: 'Net Doc', content: 'Switch config', knowledge_base_id: 'kb-one', score: 0.9 }]),
+  });
+
+  const askRes = await client.ask('Check network route', undefined, {
+    mode: 'agent',
+    agentId: 'agent-ops',
+    webSearchEnabled: true,
+    tagIds: ['网络运维'],
+    knowledgeBaseIds: ['kb-one'],
+  });
+  assert.equal(askRes.mode, 'agent');
+  assert.equal(askRes.agentId, 'agent-ops');
+  assert.equal(askRes.webSearchEnabled, true);
+  assert.deepEqual(askRes.tagIds, ['tag-net']);
+  const agentCall = calls.find(c => c.url.pathname.includes('/agent-chat/'));
+  assert.ok(agentCall);
+  assert.deepEqual(JSON.parse(agentCall.body), {
+    query: 'Check network route',
+    knowledge_base_ids: ['kb-one'],
+    disable_title: true,
+    channel: 'api',
+    tag_ids: ['tag-net'],
+    agent_id: 'agent-ops',
+    web_search_enabled: true,
+  });
+
+  const searchRes = await client.search('switch', undefined, { knowledgeBaseIds: ['kb-one'], tagIds: ['SAP'] });
+  assert.deepEqual(searchRes.tagIds, ['tag-sap']);
+  const searchCall = calls.find(c => c.url.pathname.endsWith('/knowledge-search'));
+  assert.deepEqual(JSON.parse(searchCall.body).tag_ids, ['tag-sap']);
+});
+
+test('supports listing documents, chunks, FAQ, saving manual/url knowledge, and 403 error propagation', async () => {
+  const { calls, client } = stub({
+    documents: () => envelope({
+      total: 1,
+      items: [{ id: 'doc-1', title: 'SAP Manual.pdf', type: 'file', parse_status: 'completed', chunk_count: 12 }],
+    }),
+    chunks: () => envelope({
+      total: 2,
+      chunks: [
+        { id: 'c-1', chunk_index: 0, content: 'Chunk zero' },
+        { id: 'c-2', chunk_index: 1, content: 'Chunk one' },
+      ],
+    }),
+    faq: () => envelope({
+      total: 1,
+      items: [{ id: 'faq-1', standard_question: '如何重置密码？', answers: ['联系管理员'], is_enabled: true }],
+    }),
+    saveManual: (_url, init) => {
+      const body = JSON.parse(init.body);
+      return envelope({ id: 'doc-new', title: body.title, parse_status: 'processing' });
+    },
+    importUrl: () => new Response(JSON.stringify({ message: 'forbidden ingest' }), { status: 403 }),
+  });
+
+  const docs = await client.listDocuments('Guide', undefined, { keyword: 'SAP' });
+  assert.equal(docs.knowledgeBase.id, 'kb-one');
+  assert.equal(docs.total, 1);
+  assert.equal(docs.documents[0].parseStatus, 'completed');
+
+  const chunksRes = await client.listChunks('doc-1');
+  assert.equal(chunksRes.chunks.length, 2);
+  assert.equal(chunksRes.chunks[1].content, 'Chunk one');
+
+  const faqRes = await client.listFaq('kb-one');
+  assert.equal(faqRes.entries[0].question, '如何重置密码？');
+
+  const saved = await client.saveManualKnowledge('kb-one', { title: '排障笔记', content: '# 结论\n重启服务即可' });
+  assert.equal(saved.id, 'doc-new');
+  assert.equal(saved.type, 'manual');
+
+  await assert.rejects(
+    client.importUrlKnowledge('kb-one', { url: 'https://docs.example.com/guide' }),
+    (error) => hasCode('HTTP_ERROR')(error) && error.status === 403,
+  );
+  assert.ok(calls.some(c => c.url.pathname.endsWith('/knowledge/manual')));
+  assert.ok(calls.some(c => c.url.pathname.endsWith('/knowledge/url')));
+});
+
+test('gracefully returns null when /system/capabilities returns 404', async () => {
+  const { client } = stub();
+  assert.equal(await client.getCapabilities(), null);
 });

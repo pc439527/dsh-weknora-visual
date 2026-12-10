@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 export const IMAGE_ROUTE = '/api/weknora-visual/image';
 export const SETTINGS_ROUTE = '/api/weknora-visual/settings';
 export const TEST_ROUTE = '/api/weknora-visual/test';
+export const MODE_ROUTE = '/api/weknora-visual/mode';
 const MEDIA_CREDENTIAL = 'weknora-visual/image-tokens';
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
 const MAX_TOKEN_CHARS = 6_000;
@@ -75,6 +76,18 @@ export async function saveSettings(credentials, patch) {
     }
     if (Number.isInteger(patch.streamIdleTimeoutMs) && patch.streamIdleTimeoutMs >= 5_000 && patch.streamIdleTimeoutMs <= 300_000) {
       next.streamIdleTimeoutMs = patch.streamIdleTimeoutMs;
+    }
+    if (patch.defaultChatMode === 'knowledge' || patch.defaultChatMode === 'agent') {
+      next.defaultChatMode = patch.defaultChatMode;
+    }
+    if (typeof patch.defaultAgentId === 'string') {
+      next.defaultAgentId = patch.defaultAgentId.trim();
+    }
+    if (typeof patch.webSearchEnabled === 'boolean') {
+      next.webSearchEnabled = patch.webSearchEnabled;
+    }
+    if (typeof patch.allowWrite === 'boolean') {
+      next.allowWrite = patch.allowWrite;
     }
     saved = next;
     return { kind: 'grant', payload: next };
@@ -202,6 +215,11 @@ export async function prepareResult(result, credentials, scope) {
       ...(reference.knowledgeBaseName ? { knowledgeBaseName: reference.knowledgeBaseName } : {}),
     })),
     knowledgeBases: Array.isArray(result.knowledgeBases) ? result.knowledgeBases : [],
+    ...(typeof result.sessionId === 'string' && result.sessionId ? { sessionId: result.sessionId } : {}),
+    ...(result.mode === 'agent' || result.mode === 'knowledge' ? { mode: result.mode } : {}),
+    ...(typeof result.agentId === 'string' && result.agentId ? { agentId: result.agentId } : {}),
+    ...(result.webSearchEnabled === true ? { webSearchEnabled: true } : {}),
+    ...(Array.isArray(result.tagIds) && result.tagIds.length ? { tagIds: result.tagIds } : {}),
     noMatch: result.noMatch,
     truncated: result.truncated,
   };
@@ -215,6 +233,7 @@ export async function prepareSearchResult(result, credentials, scope) {
     kind: 'search',
     query: result.query,
     knowledgeBases: Array.isArray(result.knowledgeBases) ? result.knowledgeBases : [],
+    ...(Array.isArray(result.tagIds) && result.tagIds.length ? { tagIds: result.tagIds } : {}),
     results: (result.results ?? []).map(item => ({
       title: stripCitationMarkup(item.title),
       excerpt: rewriteMarkdownImages(item.excerpt, aliases),
@@ -284,6 +303,33 @@ export function createSettingsHandler({ connection, getPublicSettings, updateSet
       return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
     } catch (error) {
       return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Failed to handle settings' }, 400);
+    }
+  };
+}
+
+export function createModeHandler({ connection, getMode, setMode }) {
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+  return async request => {
+    const rejected = admitBrowser(connection, request);
+    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    try {
+      if (request.method === 'GET') {
+        return jsonRes({ ok: true, enabled: Boolean(getMode()) });
+      }
+      if (request.method === 'POST') {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return jsonRes({ ok: false, error: 'Invalid JSON body' }, 400);
+        }
+        const enabled = Boolean(body?.enabled);
+        setMode(enabled);
+        return jsonRes({ ok: true, enabled });
+      }
+      return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
+    } catch (error) {
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Mode update failed' }, 400);
     }
   };
 }

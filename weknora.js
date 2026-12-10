@@ -326,12 +326,36 @@ async function readChat(response, signal, { idleTimeoutMs, secret } = {}) {
   return { answer: answerParts.join(''), references, assistantMessageId, noMatch, truncated };
 }
 
-function extractSearchRows(data) {
+function extractListRows(data, keys = ['items', 'list', 'data']) {
   if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  if (Array.isArray(data?.chunks)) return data.chunks;
-  if (Array.isArray(data?.data)) return data.data;
+  if (data && typeof data === 'object') {
+    for (const key of keys) {
+      if (Array.isArray(data[key])) return data[key];
+    }
+  }
   return null;
+}
+
+function extractSearchRows(data) {
+  return extractListRows(data, ['results', 'chunks', 'data', 'items']);
+}
+
+function normalizeHttpUrl(value) {
+  if (typeof value !== 'string') throw new WeknoraError('INVALID_QUERY', 'Enter a valid HTTP or HTTPS URL.');
+  const trimmed = value.trim();
+  if (!/^https?:\/\//i.test(trimmed) || /[\s\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new WeknoraError('INVALID_QUERY', 'Enter a valid HTTP or HTTPS URL.');
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new WeknoraError('INVALID_QUERY', 'Enter a valid HTTP or HTTPS URL.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new WeknoraError('INVALID_QUERY', 'URL must not contain embedded credentials.');
+  }
+  return parsed.href;
 }
 
 export function createWeknoraClient({
@@ -503,21 +527,123 @@ export function createWeknoraClient({
     return { ...image, locator: url ? { kind: 'public', url } : null };
   }
 
+  async function listAgents(signal) {
+    const data = await json('/agents', {}, signal);
+    const rows = extractListRows(data, ['agents', 'items', 'list', 'data']);
+    if (!rows) throw invalidResponse();
+    return rows
+      .filter((row) => row && typeof row === 'object' && typeof row.id === 'string' && row.id.trim())
+      .map((row) => ({
+        id: row.id.trim(),
+        name: typeof row.name === 'string' && row.name.trim() ? row.name.trim() : row.id.trim(),
+        description: typeof row.description === 'string' ? row.description.trim() : '',
+        isBuiltin: Boolean(row.is_builtin ?? row.isBuiltin),
+      }));
+  }
+
+  async function listTags(kbId, signal) {
+    if (typeof kbId !== 'string' || !PATH_ID.test(kbId)) throw invalidConfig('knowledge base ID');
+    const data = await json(`/knowledge-bases/${kbId}/tags`, {}, signal);
+    const rows = extractListRows(data, ['tags', 'items', 'list', 'data']);
+    if (!rows) return [];
+    return rows
+      .filter((row) => row && typeof row === 'object' && typeof row.id === 'string' && row.id.trim())
+      .map((row) => ({
+        id: row.id.trim(),
+        name: typeof row.name === 'string' && row.name.trim() ? row.name.trim() : row.id.trim(),
+        knowledgeBaseId: kbId,
+      }));
+  }
+
+  async function resolveTagIds(selectedIds, requestedTags, signal) {
+    if (!Array.isArray(requestedTags) || requestedTags.length === 0) return undefined;
+    const cleaned = [...new Set(requestedTags.map((t) => (typeof t === 'string' ? t.trim() : '')).filter(Boolean))];
+    if (!cleaned.length) return undefined;
+
+    const allTags = [];
+    await Promise.all(selectedIds.map(async (kbId) => {
+      try {
+        const rows = await listTags(kbId, signal);
+        allTags.push(...rows);
+      } catch (error) {
+        if (!(error instanceof WeknoraError) || !FALLBACK_STATUSES.has(error.status)) {
+          // Ignore non-fatal tag listing failures so direct tag IDs still work.
+        }
+      }
+    }));
+
+    const byId = new Map(allTags.map((row) => [row.id, row]));
+    const resolved = [];
+    for (const target of cleaned) {
+      if (byId.has(target)) {
+        resolved.push(target);
+        continue;
+      }
+      const lower = target.toLowerCase();
+      const matched = allTags.find((row) => row.name.toLowerCase() === lower)
+        ?? allTags.find((row) => row.name.toLowerCase().includes(lower));
+      if (matched) {
+        resolved.push(matched.id);
+      } else if (PATH_ID.test(target)) {
+        resolved.push(target);
+      }
+    }
+    const unique = [...new Set(resolved)];
+    return unique.length ? unique : undefined;
+  }
+
+  async function createSession(signal) {
+    const session = await json('/sessions', { method: 'POST', body: {} }, signal);
+    if (typeof session?.id !== 'string' || !PATH_ID.test(session.id)) throw invalidResponse();
+    return session.id;
+  }
+
   async function ask(query, signal, options = {}) {
     if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY', 'Enter a WeKnora question.');
     const { selectedIds, byId } = await resolveSelectedKbs(signal, options.knowledgeBaseIds);
     const selected = new Set(selectedIds);
+    const resolvedTagIds = await resolveTagIds(selectedIds, options.tagIds, signal);
+    const agentId = typeof options.agentId === 'string' && options.agentId.trim() ? options.agentId.trim() : undefined;
+    const mode = options.mode === 'agent' || (options.mode !== 'knowledge' && Boolean(agentId)) ? 'agent' : 'knowledge';
+    const webSearchEnabled = options.webSearchEnabled === true;
+    const requestedSessionId = typeof options.sessionId === 'string' && PATH_ID.test(options.sessionId)
+      ? options.sessionId
+      : undefined;
 
-    const session = await json('/sessions', { method: 'POST', body: {} }, signal);
-    if (typeof session?.id !== 'string' || !PATH_ID.test(session.id)) throw invalidResponse();
-    const sessionId = session.id;
-    const result = await withDeadline(signal, chatTimeoutMs, async (deadline) => {
-      const response = await request(`${api}/knowledge-chat/${sessionId}?resource_urls=handle`, {
+    const buildBody = () => ({
+      query: query.trim(),
+      knowledge_base_ids: selectedIds,
+      disable_title: true,
+      channel: 'api',
+      ...(resolvedTagIds ? { tag_ids: resolvedTagIds } : {}),
+      ...(mode === 'agent' && agentId ? { agent_id: agentId } : {}),
+      ...(webSearchEnabled ? { web_search_enabled: true } : {}),
+    });
+
+    const endpointFor = (sid) => (mode === 'agent'
+      ? `${api}/agent-chat/${sid}?resource_urls=handle`
+      : `${api}/knowledge-chat/${sid}?resource_urls=handle`);
+
+    const runChat = (sid) => withDeadline(signal, chatTimeoutMs, async (deadline) => {
+      const response = await request(endpointFor(sid), {
         method: 'POST', signal: deadline, accept: 'text/event-stream',
-        body: { query: query.trim(), knowledge_base_ids: selectedIds, disable_title: true, channel: 'api' },
+        body: buildBody(),
       });
       return readChat(response, deadline, { idleTimeoutMs: streamIdleTimeoutMs, secret: key });
     });
+
+    let sessionId = requestedSessionId ?? await createSession(signal);
+    let result;
+    try {
+      result = await runChat(sessionId);
+    } catch (error) {
+      if (requestedSessionId && error instanceof WeknoraError && error.status === 404) {
+        sessionId = await createSession(signal);
+        result = await runChat(sessionId);
+      } else {
+        throw error;
+      }
+    }
 
     const evidenceScopes = new Map();
     const references = result.references.filter((row) => row && typeof row === 'object').map((row) => {
@@ -543,6 +669,10 @@ export function createWeknoraClient({
     ));
     return {
       answer: result.answer, images, references, assistantMessageId: result.assistantMessageId,
+      sessionId, mode,
+      ...(agentId ? { agentId } : {}),
+      ...(webSearchEnabled ? { webSearchEnabled: true } : {}),
+      ...(resolvedTagIds ? { tagIds: resolvedTagIds } : {}),
       noMatch: result.noMatch || references.length === 0, truncated: result.truncated,
       knowledgeBases: selectedIds.map((id) => ({ id, name: byId.get(id)?.name ?? id })),
     };
@@ -554,13 +684,19 @@ export function createWeknoraClient({
       ? Math.min(options.matchCount, 20)
       : 6;
     const { selectedIds, byId } = await resolveSelectedKbs(signal, options.knowledgeBaseIds);
+    const resolvedTagIds = await resolveTagIds(selectedIds, options.tagIds, signal);
     const selected = new Set(selectedIds);
 
     let rawRows = null;
     try {
       const data = await json('/knowledge-search?resource_urls=handle', {
         method: 'POST',
-        body: { query: query.trim(), knowledge_base_ids: selectedIds, match_count: matchCount },
+        body: {
+          query: query.trim(),
+          knowledge_base_ids: selectedIds,
+          match_count: matchCount,
+          ...(resolvedTagIds ? { tag_ids: resolvedTagIds } : {}),
+        },
       }, signal);
       rawRows = extractSearchRows(data);
     } catch (error) {
@@ -571,7 +707,11 @@ export function createWeknoraClient({
       const perKb = await Promise.all(selectedIds.map(async (kbId) => {
         const data = await json(`/knowledge-bases/${kbId}/hybrid-search?resource_urls=handle`, {
           method: 'POST',
-          body: { query_text: query.trim(), match_count: matchCount },
+          body: {
+            query_text: query.trim(),
+            match_count: matchCount,
+            ...(resolvedTagIds ? { tag_ids: resolvedTagIds } : {}),
+          },
         }, signal);
         const rows = extractSearchRows(data) ?? [];
         return rows.map((row) => ({ ...row, knowledge_base_id: row?.knowledge_base_id ?? kbId }));
@@ -604,7 +744,167 @@ export function createWeknoraClient({
     return {
       query: query.trim(),
       results,
+      ...(resolvedTagIds ? { tagIds: resolvedTagIds } : {}),
       knowledgeBases: selectedIds.map((id) => ({ id, name: byId.get(id)?.name ?? id })),
+    };
+  }
+
+  async function resolveSingleKb(signal, kbTarget) {
+    const requested = typeof kbTarget === 'string' && kbTarget.trim() ? [kbTarget.trim()] : undefined;
+    const { selectedIds, byId } = await resolveSelectedKbs(signal, requested);
+    const kbId = selectedIds[0];
+    const row = byId.get(kbId);
+    return {
+      id: kbId,
+      name: typeof row?.name === 'string' && row.name.trim() ? row.name.trim() : kbId,
+      type: typeof row?.type === 'string' ? row.type : '',
+      multipleAvailable: !requested && selectedIds.length > 1,
+    };
+  }
+
+  async function listDocuments(kbTarget, signal, { keyword = '', page = 1, pageSize = 20 } = {}) {
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
+    const safePageSize = Number.isInteger(pageSize) && pageSize >= 1 ? Math.min(pageSize, 100) : 20;
+    const params = new URLSearchParams({ page: String(safePage), page_size: String(safePageSize) });
+    if (typeof keyword === 'string' && keyword.trim()) params.set('keyword', keyword.trim());
+    const data = await json(`/knowledge-bases/${kb.id}/knowledge?${params}`, {}, signal);
+    const rows = extractListRows(data, ['items', 'knowledge', 'list', 'data']) ?? [];
+    const total = typeof data?.total === 'number' ? data.total : rows.length;
+    const documents = rows
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => ({
+        id: typeof row.id === 'string' ? row.id : '',
+        title: [row.title, row.file_name, row.filename, row.name].find((v) => typeof v === 'string' && v.trim())?.trim() ?? '',
+        fileName: typeof row.file_name === 'string' ? row.file_name : (typeof row.filename === 'string' ? row.filename : ''),
+        type: typeof row.type === 'string' ? row.type : '',
+        parseStatus: typeof row.parse_status === 'string' ? row.parse_status : (typeof row.status === 'string' ? row.status : ''),
+        enableStatus: typeof row.enable_status === 'string' ? row.enable_status : '',
+        chunkCount: typeof row.chunk_count === 'number' ? row.chunk_count : undefined,
+        source: typeof row.source === 'string' ? row.source : '',
+        createdAt: typeof row.created_at === 'string' ? row.created_at : '',
+        updatedAt: typeof row.updated_at === 'string' ? row.updated_at : '',
+      }));
+    return {
+      knowledgeBase: { id: kb.id, name: kb.name, type: kb.type },
+      documents,
+      total,
+      page: safePage,
+      pageSize: safePageSize,
+    };
+  }
+
+  async function listChunks(knowledgeId, signal, { page = 1, pageSize = 20 } = {}) {
+    if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid WeKnora knowledge document ID.');
+    }
+    const id = knowledgeId.trim();
+    const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
+    const safePageSize = Number.isInteger(pageSize) && pageSize >= 1 ? Math.min(pageSize, 100) : 20;
+    const params = new URLSearchParams({ page: String(safePage), page_size: String(safePageSize) });
+    const data = await json(`/chunks/${id}?${params}`, {}, signal);
+    const rows = extractListRows(data, ['chunks', 'items', 'list', 'data']) ?? [];
+    const total = typeof data?.total === 'number' ? data.total : rows.length;
+    const chunks = rows
+      .filter((row) => row && typeof row === 'object')
+      .map((row, idx) => ({
+        id: typeof row.id === 'string' ? row.id : String(idx),
+        index: typeof row.chunk_index === 'number' ? row.chunk_index : idx,
+        content: typeof row.content === 'string' ? row.content : '',
+        chunkType: typeof row.chunk_type === 'string' ? row.chunk_type : '',
+        isEnabled: row.is_enabled !== false,
+      }));
+    return { knowledgeId: id, chunks, total, page: safePage, pageSize: safePageSize };
+  }
+
+  async function saveManualKnowledge(kbTarget, { title, content, tagIds } = {}, signal) {
+    if (typeof content !== 'string' || !content.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter Markdown content to save.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const resolvedTagIds = await resolveTagIds([kb.id], tagIds, signal);
+    const cleanTitle = typeof title === 'string' && title.trim()
+      ? title.trim()
+      : content.trim().split(/\r?\n/, 1)[0].replace(/^#+\s*/, '').slice(0, 80) || 'Untitled Note';
+    const body = {
+      title: cleanTitle,
+      content: content.trim(),
+      status: 'publish',
+      ...(resolvedTagIds ? { tag_id: resolvedTagIds[0], tag_ids: resolvedTagIds } : {}),
+    };
+    const data = await json(`/knowledge-bases/${kb.id}/knowledge/manual`, { method: 'POST', body }, signal);
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      title: typeof data?.title === 'string' && data.title.trim() ? data.title.trim() : cleanTitle,
+      parseStatus: typeof data?.parse_status === 'string' ? data.parse_status : (typeof data?.status === 'string' ? data.status : 'processing'),
+      type: 'manual',
+      knowledgeBase: { id: kb.id, name: kb.name },
+      ...(resolvedTagIds ? { tagIds: resolvedTagIds } : {}),
+    };
+  }
+
+  async function importUrlKnowledge(kbTarget, { url, title, tagIds } = {}, signal) {
+    const normalizedUrl = normalizeHttpUrl(url);
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const resolvedTagIds = await resolveTagIds([kb.id], tagIds, signal);
+    const body = {
+      url: normalizedUrl,
+      ...(typeof title === 'string' && title.trim() ? { title: title.trim() } : {}),
+      ...(resolvedTagIds ? { tag_id: resolvedTagIds[0], tag_ids: resolvedTagIds } : {}),
+    };
+    const data = await json(`/knowledge-bases/${kb.id}/knowledge/url`, { method: 'POST', body }, signal);
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      title: typeof data?.title === 'string' && data.title.trim() ? data.title.trim() : (title?.trim() || normalizedUrl),
+      url: normalizedUrl,
+      parseStatus: typeof data?.parse_status === 'string' ? data.parse_status : (typeof data?.status === 'string' ? data.status : 'processing'),
+      type: 'url',
+      knowledgeBase: { id: kb.id, name: kb.name },
+      ...(resolvedTagIds ? { tagIds: resolvedTagIds } : {}),
+    };
+  }
+
+  async function getCapabilities(signal) {
+    try {
+      const data = await json('/system/capabilities', {}, signal);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+      return {
+        version: typeof data.version === 'string' ? data.version : (typeof data.server_version === 'string' ? data.server_version : ''),
+        vlm: Boolean(data.vlm ?? data.vlm_enabled ?? data.multimodal ?? data.capabilities?.vlm),
+        agent: Boolean(data.agent ?? data.agent_enabled ?? data.capabilities?.agent),
+        webSearch: Boolean(data.web_search ?? data.web_search_enabled ?? data.webSearch ?? data.capabilities?.web_search),
+        faq: Boolean(data.faq ?? data.faq_enabled ?? data.capabilities?.faq),
+      };
+    } catch (error) {
+      if (error instanceof WeknoraError && FALLBACK_STATUSES.has(error.status)) return null;
+      throw error;
+    }
+  }
+
+  async function listFaq(kbTarget, signal, { keyword = '', page = 1, pageSize = 20 } = {}) {
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
+    const safePageSize = Number.isInteger(pageSize) && pageSize >= 1 ? Math.min(pageSize, 100) : 20;
+    const params = new URLSearchParams({ page: String(safePage), page_size: String(safePageSize) });
+    if (typeof keyword === 'string' && keyword.trim()) params.set('keyword', keyword.trim());
+    const data = await json(`/knowledge-bases/${kb.id}/faq?${params}`, {}, signal);
+    const rows = extractListRows(data, ['items', 'faqs', 'entries', 'list', 'data']) ?? [];
+    const total = typeof data?.total === 'number' ? data.total : rows.length;
+    const entries = rows
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => ({
+        id: typeof row.id === 'string' ? row.id : '',
+        question: typeof row.standard_question === 'string' ? row.standard_question : (typeof row.question === 'string' ? row.question : ''),
+        answers: Array.isArray(row.answers) ? row.answers.filter((a) => typeof a === 'string') : (typeof row.answer === 'string' ? [row.answer] : []),
+        similarQuestions: Array.isArray(row.similar_questions) ? row.similar_questions.filter((q) => typeof q === 'string') : [],
+        isEnabled: row.is_enabled !== false,
+      }));
+    return {
+      knowledgeBase: { id: kb.id, name: kb.name, type: kb.type || 'faq' },
+      entries,
+      total,
+      page: safePage,
+      pageSize: safePageSize,
     };
   }
 
@@ -612,7 +912,13 @@ export function createWeknoraClient({
     const started = Date.now();
     const knowledgeBases = await listKnowledgeBases(signal, { force: true });
     const latencyMs = Date.now() - started;
-    return { ok: true, baseUrl: api, latencyMs, knowledgeBases };
+    const [agentsResult, capabilitiesResult] = await Promise.allSettled([
+      listAgents(signal),
+      getCapabilities(signal),
+    ]);
+    const agents = agentsResult.status === 'fulfilled' ? agentsResult.value : [];
+    const capabilities = capabilitiesResult.status === 'fulfilled' ? capabilitiesResult.value : null;
+    return { ok: true, baseUrl: api, latencyMs, knowledgeBases, agents, capabilities };
   }
 
   async function fetchImage(locator, signal) {
@@ -649,5 +955,19 @@ export function createWeknoraClient({
     });
   }
 
-  return { listKnowledgeBases, ask, search, checkConnection, fetchImage };
+  return {
+    listKnowledgeBases,
+    listAgents,
+    listTags,
+    ask,
+    search,
+    listDocuments,
+    listChunks,
+    saveManualKnowledge,
+    importUrlKnowledge,
+    getCapabilities,
+    listFaq,
+    checkConnection,
+    fetchImage,
+  };
 }
