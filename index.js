@@ -40,12 +40,24 @@ export const Config = Schema.object({
   streamIdleTimeoutMs: Schema.number().step(1).min(5_000).max(300_000).default(60_000).description('问答流无新数据空闲超时（毫秒）'),
 });
 
+const TOOL_IMAGE_ITEM = {
+  type: 'object',
+  properties: {
+    source: { type: 'string' },
+    alt: { type: 'string' },
+    path: { type: 'string' },
+    title: { type: 'string' },
+  },
+  required: ['source', 'alt', 'path'],
+};
+
 const TOOL_ASK_OUTPUT = {
   type: 'object',
   properties: {
     answer: { type: 'string' },
     sources: { type: 'array', items: { type: 'string' } },
     imageCount: { type: 'number' },
+    images: { type: 'array', items: TOOL_IMAGE_ITEM },
     sessionId: { type: 'string' },
     mode: { type: 'string' },
     noMatch: { type: 'boolean' },
@@ -73,6 +85,7 @@ const TOOL_SEARCH_OUTPUT = {
         required: ['title', 'excerpt', 'knowledgeBase', 'imageCount'],
       },
     },
+    images: { type: 'array', items: TOOL_IMAGE_ITEM },
   },
   required: ['query', 'results'],
   additionalProperties: false,
@@ -923,7 +936,22 @@ export function apply(ctx, config) {
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
             return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${item.excerpt}`;
           });
-          return [{ type: 'text', text: blocks.join('\n\n---\n\n') }];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.path) : [];
+          const imageNote = imgs.length > 0
+            ? `\n\n[已向用户对话界面直接展示 ${imgs.length} 张知识库原图：${imgs.map((img, i) => `图${i + 1}${img.alt ? `(${img.alt})` : img.title ? `(${img.title})` : ''}`).join('、')}。回答时请直接结合这些已展示的原图做说明，不要说原图无法取出。]`
+            : '';
+          return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${imageNote}` }];
+        },
+        presentationMeta(_args, value) {
+          const results = Array.isArray(value?.results) ? value.results : [];
+          const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
+          return {
+            kind: 'weknora_search',
+            query: typeof value?.query === 'string' ? value.query : '',
+            resultCount: results.length,
+            sources: [...new Set(results.map(r => r?.title).filter(Boolean))].slice(0, 6),
+            images,
+          };
         },
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) * 2 + 5_000,
@@ -935,6 +963,20 @@ export function apply(ctx, config) {
             tagIds: args?.tagIds,
             matchCount: args?.matchCount,
           });
+          const seenPaths = new Set();
+          const images = [];
+          for (const item of result.results) {
+            for (const img of (item.images ?? [])) {
+              if (!img?.path || seenPaths.has(img.path)) continue;
+              seenPaths.add(img.path);
+              images.push({
+                source: img.source,
+                alt: img.alt || '',
+                path: img.path,
+                ...(item.title ? { title: item.title } : {}),
+              });
+            }
+          }
           return {
             query: result.query,
             results: result.results.map(item => ({
@@ -944,6 +986,7 @@ export function apply(ctx, config) {
               ...(item.score !== undefined ? { score: item.score } : {}),
               imageCount: item.images.length,
             })),
+            images,
           };
         } catch (error) {
           throw new Error(messageFor(error, signal));
@@ -994,7 +1037,19 @@ export function apply(ctx, config) {
           const sources = value.sources.length ? `\n\nSources:\n${value.sources.map(title => `- ${title}`).join('\n')}` : '';
           const state = value.noMatch ? 'WeKnora returned no matching source.\n' : '';
           const truncated = value.truncated ? '\n\nWeKnora returned a shortened answer.' : '';
-          return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}` }];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.path) : [];
+          const imageNote = imgs.length > 0
+            ? `\n\n[已向用户对话界面直接展示 ${imgs.length} 张知识库原图。]`
+            : '';
+          return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${imageNote}` }];
+        },
+        presentationMeta(_args, value) {
+          const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
+          return {
+            kind: 'weknora_ask',
+            sources: Array.isArray(value?.sources) ? value.sources.filter(Boolean).slice(0, 6) : [],
+            images,
+          };
         },
       },
       timeoutMs: (config.chatTimeoutMs ?? 180_000) + 2 * (config.requestTimeoutMs ?? 30_000) + 5_000,
@@ -1009,10 +1064,23 @@ export function apply(ctx, config) {
             webSearchEnabled: args?.webSearchEnabled,
             sessionId: args?.sessionId,
           });
+          const seenPaths = new Set();
+          const images = [];
+          for (const img of [...(result.images ?? []), ...(result.references ?? []).flatMap(r => (r.images ?? []).map(i => ({ ...i, title: r.title })))]) {
+            if (!img?.path || seenPaths.has(img.path)) continue;
+            seenPaths.add(img.path);
+            images.push({
+              source: img.source,
+              alt: img.alt || '',
+              path: img.path,
+              ...(img.title ? { title: img.title } : {}),
+            });
+          }
           return {
             answer: result.answer,
             sources: result.references.map(reference => reference.title),
-            imageCount: result.images.length,
+            imageCount: images.length,
+            images,
             ...(result.sessionId ? { sessionId: result.sessionId } : {}),
             ...(result.mode ? { mode: result.mode } : {}),
             noMatch: result.noMatch,

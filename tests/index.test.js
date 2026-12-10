@@ -134,6 +134,20 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   ]);
 
   // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
+  const searchTool = registeredTools.get('weknora_search');
+  const sampleSearchValue = {
+    query: 'ss4',
+    results: [{ title: 'SS4 手册', excerpt: '传输路径', knowledgeBase: 'PC9527', score: 0.91, imageCount: 1 }],
+    images: [{ source: 'weknora-image-1', alt: '传输关系图', path: 'api/weknora-visual/image?token=abc123', title: 'SS4 手册' }],
+  };
+  const searchMeta = searchTool.output.presentationMeta({ query: 'ss4' }, sampleSearchValue);
+  assert.equal(searchMeta.kind, 'weknora_search');
+  assert.equal(searchMeta.resultCount, 1);
+  assert.equal(searchMeta.images.length, 1);
+  assert.equal(searchMeta.images[0].path, 'api/weknora-visual/image?token=abc123');
+  const renderedSearch = searchTool.output.render({ query: 'ss4' }, sampleSearchValue);
+  assert.match(renderedSearch[0].text, /已向用户对话界面直接展示 1 张知识库原图/);
+
   const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
   assert.equal(saveCmdRes.kind, 'error');
   assert.match(saveCmdRes.text, /只读保护/);

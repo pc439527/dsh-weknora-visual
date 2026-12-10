@@ -154,6 +154,12 @@ window.__ModuleLoader__.load({
       .weknora-card { display: grid; gap: 10px; min-inline-size: 0; padding: 12px;
         border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
         color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+      .weknora-tool-card { display: grid; gap: 8px; padding: 8px 10px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        color: var(--dsw-alias-label-primary); font-size: 0.92em; }
+      .weknora-tool-thumb { display: grid; gap: 4px; max-inline-size: 244px; }
+      .weknora-tool-thumb-cap { font-size: 11px; color: var(--dsw-alias-label-caption);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .weknora-badge { display: inline-flex; align-items: center; padding: 1px 7px; font-size: 12px;
         border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px;
@@ -1785,6 +1791,48 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ToolMediaView({ toolName, block, t }) {
+      const [preview, setPreview] = useState(null);
+      const meta = block && typeof block === 'object' && 'meta' in block ? block.meta : undefined;
+      const images = useMemo(() => {
+        if (!Array.isArray(meta?.images)) return [];
+        const list = imageList(meta.images, new Set(), new Set());
+        const titleByPath = new Map(meta.images.filter(i => i?.path && i?.title).map(i => [i.path, i.title]));
+        return list.filter(img => Boolean(img.path)).map(img => ({ ...img, title: titleByPath.get(img.path) || '' }));
+      }, [meta]);
+
+      if (!meta || typeof meta !== 'object') {
+        return h('div', { className: 'weknora-tool-card' },
+          h('div', { className: 'weknora-pending' },
+            h('span', { className: 'weknora-spinner', 'aria-hidden': true }),
+            h('span', null, toolName === 'weknora_ask' ? t('pending') : t('pendingSearch')),
+          ));
+      }
+
+      const sources = Array.isArray(meta.sources) ? meta.sources : [];
+      const isSearch = meta.kind === 'weknora_search' || toolName === 'weknora_search';
+
+      return h(ImageViewer.Provider, { value: setPreview },
+        h('div', { className: 'weknora-tool-card' },
+          h('div', { className: 'weknora-header' },
+            h('strong', null, isSearch ? t('searchTitle') : t('toggle')),
+            typeof meta.resultCount === 'number' && h('span', { className: 'weknora-badge' }, `${meta.resultCount} ${t('hits')}`),
+            images.length > 0 && h('span', { className: 'weknora-badge weknora-badge-ok' }, `${images.length} ${t('image')}`),
+            meta.query && h('span', { className: 'weknora-caption' }, meta.query),
+          ),
+          sources.length > 0 && h('div', { className: 'weknora-row' },
+            ...sources.map((src, idx) => h('span', { key: idx, className: 'weknora-badge' }, src)),
+          ),
+          images.length > 0 && h('div', { className: 'weknora-gallery' },
+            images.map((img, idx) => h('div', { key: `${idx}:${img.path}`, className: 'weknora-tool-thumb' },
+              h(ImagePreview, { image: img, alt: img.alt || img.title, t }),
+              (img.alt || img.title) && h('span', { className: 'weknora-tool-thumb-cap', title: img.alt || img.title }, img.alt || img.title),
+            )),
+          ),
+          preview && h(ImageDialog, { preview, dismiss: setPreview, t }),
+        ));
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -1835,6 +1883,12 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
           name: 'conversation.chat.commandview', key: 'weknora-save', locale,
         }, SaveCard));
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview', key: 'weknora_search', locale,
+        }, ToolMediaView));
+        ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+          name: 'tool.call.toolview', key: 'weknora_ask', locale,
+        }, ToolMediaView));
       },
     };
   },
