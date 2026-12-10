@@ -83,6 +83,7 @@ test('registers unique command definitionIds, all routes/tools, and persists set
 
   assert.deepEqual([...registeredRoutes.keys()].sort(), [
     '/api/weknora-visual/image',
+    '/api/weknora-visual/mode',
     '/api/weknora-visual/settings',
     '/api/weknora-visual/test',
   ]);
@@ -106,6 +107,22 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     'weknora_save_note',
     'weknora_search',
   ]);
+
+  // Knowledge base mode defaults to OFF: read tools return empty without hitting WeKnora.
+  const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+  assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
+  const initialMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    headers: { cookie: 'owner' },
+  }))).json();
+  assert.equal(initialMode.enabled, false);
+  const gatedSearch = await registeredTools.get('weknora_search').execute({ query: 'sap' }, {});
+  assert.deepEqual(gatedSearch, { query: 'sap', results: [] });
+  const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    method: 'POST',
+    headers: { cookie: 'owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  }))).json();
+  assert.equal(toggledMode.enabled, true);
 
   // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
   const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
