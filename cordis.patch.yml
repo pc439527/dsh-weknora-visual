@@ -1,0 +1,7 @@
+- insert:
+    - id: weknora-visual
+      name: '@local/dsh-weknora-visual'
+      config:
+        baseUrl: ''
+        apiKey: ''
+        apiKeyEnv: 'WEKNORA_API_KEY'

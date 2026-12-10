@@ -1,0 +1,653 @@
+import { Buffer } from 'node:buffer';
+
+const API_SUFFIX = '/api/v1';
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_STREAM_BYTES = 16 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const DEFAULT_KB_CACHE_TTL_MS = 60_000;
+const IMAGE_HANDLE = /^resource:\/\/([A-Za-z0-9_-]{1,256})$/;
+const PATH_ID = /^[A-Za-z0-9_-]{1,256}$/;
+const RASTER_MIME = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+const FALLBACK_STATUSES = new Set([403, 404, 405, 501]);
+const SEARCH_FALLBACK_STATUSES = new Set([400, 404, 405, 501]);
+
+export class WeknoraError extends Error {
+  constructor(code, message, status, detail) {
+    super(message);
+    this.name = 'WeknoraError';
+    this.code = code;
+    if (status !== undefined) this.status = status;
+    if (detail !== undefined) this.detail = detail;
+  }
+}
+
+function invalidConfig(field) {
+  return new WeknoraError('INVALID_CONFIG', `Invalid WeKnora ${field}.`);
+}
+
+function invalidResponse() {
+  return new WeknoraError('INVALID_RESPONSE', 'WeKnora returned an invalid response.');
+}
+
+function invalidImage() {
+  return new WeknoraError('INVALID_IMAGE', 'WeKnora image location is unavailable or unsupported.');
+}
+
+function sanitizeDetail(text, secret) {
+  if (typeof text !== 'string') return undefined;
+  let cleaned = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return undefined;
+  if (secret && cleaned.includes(secret)) cleaned = cleaned.replaceAll(secret, '[redacted]');
+  return cleaned.length > 300 ? `${cleaned.slice(0, 300)}…` : cleaned;
+}
+
+export function normalizeBaseUrl(value) {
+  if (typeof value !== 'string') throw invalidConfig('base URL');
+  const input = value.trim();
+  let url;
+  try {
+    if (!/^https?:\/\//i.test(input) || /[\\?#\s\x00-\x1f\x7f]/.test(input)) throw invalidConfig('base URL');
+    url = new URL(input);
+  } catch {
+    throw invalidConfig('base URL');
+  }
+  if (url.username || url.password || /^https?:\/\/[^/]*@/i.test(input)) throw invalidConfig('base URL');
+  const path = url.pathname.replace(/\/+$/, '');
+  return `${url.origin}${path.endsWith(API_SUFFIX) ? path : path + API_SUFFIX}`;
+}
+
+function parseStorageOrigins(values) {
+  if (!Array.isArray(values)) throw invalidConfig('storage origins');
+  return new Set(values.map((value) => {
+    if (typeof value !== 'string' || !/^https:\/\/[^/?#@\\\s]+\/?$/i.test(value.trim())) {
+      throw invalidConfig('storage origin');
+    }
+    try {
+      return new URL(value.trim()).origin;
+    } catch {
+      throw invalidConfig('storage origin');
+    }
+  }));
+}
+
+function validateTenantId(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) throw invalidConfig('tenant ID');
+  const tenant = String(value).trim();
+  if (!/^\d{1,20}$/.test(tenant) || BigInt(tenant) === 0n || BigInt(tenant) > 18446744073709551615n) {
+    throw invalidConfig('tenant ID');
+  }
+  return tenant;
+}
+
+function validateTimeout(value) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 2147483647) throw invalidConfig('timeout');
+  return value;
+}
+
+async function withDeadline(signal, milliseconds, operation) {
+  if (signal?.aborted) throw new WeknoraError('CANCELLED', 'WeKnora request was cancelled.');
+  const controller = new AbortController();
+  let abort;
+  const interrupted = new Promise((_, reject) => {
+    abort = (code, message) => {
+      reject(new WeknoraError(code, message));
+      controller.abort();
+    };
+  });
+  const onAbort = () => abort('CANCELLED', 'WeKnora request was cancelled.');
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => abort('TIMEOUT', 'WeKnora request timed out.'), milliseconds);
+  try {
+    return await Promise.race([interrupted, operation(controller.signal)]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+function ignoreCancellation(reader) {
+  // Undici or the stream's source can reject cancellation after an abort.
+  void reader.cancel().catch(() => {});
+}
+
+async function consumeBody(response, limit, onChunk, limitError, signal, idleTimeoutMs) {
+  if (!response.body) throw invalidResponse();
+  const reader = response.body.getReader();
+  let idleTimer;
+  let idleReject;
+  let idleTimedOut = false;
+  const resetIdle = () => {
+    if (!idleTimeoutMs) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      idleTimedOut = true;
+      idleReject?.(new WeknoraError('TIMEOUT', 'WeKnora stream timed out while waiting for data.'));
+      ignoreCancellation(reader);
+    }, idleTimeoutMs);
+  };
+  const onAbort = () => ignoreCancellation(reader);
+  signal.addEventListener('abort', onAbort, { once: true });
+  let total = 0;
+  let ended = false;
+  try {
+    while (!signal.aborted) {
+      let chunk;
+      try {
+        if (idleTimeoutMs) {
+          const idlePromise = new Promise((_, reject) => { idleReject = reject; });
+          resetIdle();
+          chunk = await Promise.race([reader.read(), idlePromise]);
+        } else {
+          chunk = await reader.read();
+        }
+      } catch (error) {
+        if (error instanceof WeknoraError) throw error;
+        throw new WeknoraError('NETWORK_ERROR', 'WeKnora response was interrupted.');
+      } finally {
+        clearTimeout(idleTimer);
+        idleReject = undefined;
+      }
+      if (idleTimedOut) throw new WeknoraError('TIMEOUT', 'WeKnora stream timed out while waiting for data.');
+      if (chunk.done) {
+        ended = true;
+        break;
+      }
+      total += chunk.value.byteLength;
+      if (total > limit) throw limitError();
+      if (onChunk(chunk.value) === false) break;
+    }
+  } finally {
+    clearTimeout(idleTimer);
+    signal.removeEventListener('abort', onAbort);
+    if (!ended) ignoreCancellation(reader);
+    reader.releaseLock();
+  }
+}
+
+async function collectBytes(response, limit, limitError, signal) {
+  if (Number(response.headers.get('content-length')) > limit) {
+    if (response.body) ignoreCancellation(response.body);
+    throw limitError();
+  }
+  const buffers = [];
+  await consumeBody(response, limit, (bytes) => buffers.push(Buffer.from(bytes)), limitError, signal);
+  return Buffer.concat(buffers);
+}
+
+const imageTooLarge = () => new WeknoraError('IMAGE_TOO_LARGE', 'WeKnora image exceeds the size limit.');
+
+// Preserve Markdown verbatim. The match is used solely to describe inline images.
+export function markdownImages(markdown) {
+  const pattern = /(?<!\\)!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>\r\n]+)>|((?:\\.|\([^()\s]*\)|[^()\s\\])+))(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?\s*\)/g;
+  return Array.from(markdown.matchAll(pattern), ([, alt, angled, bare]) => ({ source: angled ?? bare, alt }));
+}
+
+function referenceImageRows(value) {
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((image) => {
+    if (typeof image?.url !== 'string' || !image.url) return [];
+    return [{ source: image.url, alt: typeof image.caption === 'string' ? image.caption : '' }];
+  });
+}
+
+function distinctImages(images) {
+  const unique = new Map();
+  for (const image of images) {
+    if (!unique.has(image.source) || !unique.get(image.source).alt) unique.set(image.source, image);
+  }
+  return [...unique.values()];
+}
+
+async function readChat(response, signal, { idleTimeoutMs, secret } = {}) {
+  if (response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'text/event-stream') {
+    if (response.body) ignoreCancellation(response.body);
+    throw invalidResponse();
+  }
+
+  const decoder = new TextDecoder();
+  const answerParts = [];
+  let references = [];
+  let assistantMessageId;
+  let complete = false;
+  let legacyDone = false;
+  let noMatch = false;
+  let truncated = false;
+  let buffer = '';
+  let scanned = 0;
+  let dataLines = [];
+  let eventType = '';
+
+  function dispatch() {
+    const data = dataLines.join('\n');
+    const sseType = eventType;
+    dataLines = [];
+    eventType = '';
+    if (!data) return;
+
+    let event;
+    try {
+      event = JSON.parse(data);
+    } catch {
+      throw invalidResponse();
+    }
+    if (!event || typeof event !== 'object' || Array.isArray(event)) throw invalidResponse();
+    const type = event.response_type ?? sseType;
+    if (type === 'error' || type === 'stop') {
+      const detail = sanitizeDetail(
+        event.error ?? event.message ?? event.data?.error ?? event.data?.message ?? event.content,
+        secret,
+      );
+      throw new WeknoraError('CHAT_ERROR', 'WeKnora reported that the chat did not complete.', undefined, detail);
+    }
+    const messageId = event.assistant_message_id ?? event.data?.assistant_message_id;
+    if (typeof messageId === 'string' && PATH_ID.test(messageId)) assistantMessageId = messageId;
+    truncated ||= event.truncated === true || event.data?.truncated === true;
+    noMatch ||= type === 'no_match' || event.no_match === true || event.data?.no_match === true || event.data?.is_fallback === true;
+    if (type === 'answer') {
+      if (typeof event.content === 'string' && event.content) answerParts.push(event.content);
+      legacyDone ||= event.done === true;
+    }
+    if (type === 'references' || type === 'complete') {
+      const rows = event.knowledge_references ?? event.data?.references;
+      if (Array.isArray(rows)) references = rows;
+    }
+    if (type === 'complete') {
+      if (!answerParts.length && typeof event.data?.final_content === 'string') answerParts.push(event.data.final_content);
+      complete = true;
+    }
+  }
+
+  function processLine(line) {
+    if (line === '') dispatch();
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+    else if (line.startsWith('event:')) eventType = line.slice(6).replace(/^ /, '');
+  }
+
+  function consumeText(text, eof = false) {
+    buffer += text;
+    let start = 0;
+    let i = scanned;
+    for (; i < buffer.length && !complete; i++) {
+      const ch = buffer[i];
+      if (ch !== '\r' && ch !== '\n') continue;
+      if (ch === '\r' && i + 1 === buffer.length && !eof) break;
+      const line = buffer.slice(start, i);
+      if (ch === '\r' && buffer[i + 1] === '\n') i++;
+      start = i + 1;
+      processLine(line);
+    }
+    buffer = buffer.slice(start);
+    scanned = i - start;
+    if (eof && !complete) {
+      if (buffer) {
+        const trailing = buffer;
+        buffer = '';
+        scanned = 0;
+        processLine(trailing);
+      }
+      if (dataLines.length && legacyDone) {
+        // Incomplete trailing frame without blank line separator: only dispatch if complete JSON.
+        try {
+          JSON.parse(dataLines.join('\n'));
+          dispatch();
+        } catch {
+          // Leave as incomplete stream below.
+        }
+      }
+    }
+    return !complete;
+  }
+
+  await consumeBody(
+    response,
+    MAX_STREAM_BYTES,
+    (bytes) => consumeText(decoder.decode(bytes, { stream: true })),
+    invalidResponse,
+    signal,
+    idleTimeoutMs,
+  );
+  if (!complete) consumeText(decoder.decode(), true);
+  // Current WeKnora sends answer.done before writing the final message and emits
+  // complete after persistence. Older streams have only the answer.done event.
+  // If a proxy closed right after answer.done when text is already present, gracefully
+  // accept the answer instead of discarding it, unless there is unparsed trailing data.
+  const hasAnswerDone = legacyDone && !buffer && !dataLines.length && (answerParts.length > 0 || !assistantMessageId);
+  if (!complete && !hasAnswerDone) {
+    throw new WeknoraError('INCOMPLETE_STREAM', 'WeKnora chat ended before its completion event.');
+  }
+  return { answer: answerParts.join(''), references, assistantMessageId, noMatch, truncated };
+}
+
+function extractSearchRows(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.results)) return data.results;
+  if (Array.isArray(data?.chunks)) return data.chunks;
+  if (Array.isArray(data?.data)) return data.data;
+  return null;
+}
+
+export function createWeknoraClient({
+  baseUrl, apiKey, tenantId, knowledgeBaseIds = [], storageOrigins = [],
+  requestTimeoutMs = 15_000, chatTimeoutMs = 120_000, streamIdleTimeoutMs,
+  kbCacheTtlMs = DEFAULT_KB_CACHE_TTL_MS,
+} = {}, fetchImpl = globalThis.fetch) {
+  const api = normalizeBaseUrl(baseUrl);
+  if (typeof apiKey !== 'string' || !/^[!-~]+$/.test(apiKey.trim())) throw invalidConfig('API key');
+  const key = apiKey.trim();
+  const tenant = validateTenantId(tenantId);
+  if (!Array.isArray(knowledgeBaseIds) || !knowledgeBaseIds.every((id) => typeof id === 'string' && PATH_ID.test(id))) {
+    throw invalidConfig('knowledge base IDs');
+  }
+  const configuredIds = [...new Set(knowledgeBaseIds)];
+  const storage = parseStorageOrigins(storageOrigins);
+  const base = new URL(api);
+  const deploymentPath = base.pathname.slice(0, -API_SUFFIX.length);
+  validateTimeout(requestTimeoutMs);
+  validateTimeout(chatTimeoutMs);
+  if (streamIdleTimeoutMs !== undefined) validateTimeout(streamIdleTimeoutMs);
+  if (typeof fetchImpl !== 'function') throw invalidConfig('HTTP client');
+
+  let kbCache = null;
+
+  async function request(url, { method = 'GET', body, signal, accept = 'application/json', auth = true }) {
+    const headers = { Accept: accept };
+    if (auth) {
+      headers['X-API-Key'] = key;
+      if (tenant) headers['X-Tenant-ID'] = tenant;
+    }
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+        signal, redirect: 'manual', credentials: 'omit',
+      });
+    } catch {
+      throw new WeknoraError('NETWORK_ERROR', 'Could not connect to WeKnora.');
+    }
+    if (!response.ok || response.redirected) {
+      let detail;
+      try {
+        if (response.body) {
+          const text = await response.text().catch(() => '');
+          try {
+            const parsed = JSON.parse(text);
+            detail = sanitizeDetail(parsed?.error?.message ?? parsed?.message ?? parsed?.error, key);
+          } catch {
+            detail = undefined;
+          }
+        }
+      } catch {
+        // ignore body read errors on failure
+      }
+      const status = Number.isInteger(response.status) && response.status >= 100 && response.status < 600
+        ? response.status : undefined;
+      throw new WeknoraError(
+        'HTTP_ERROR',
+        status ? `WeKnora returned HTTP ${status}.` : 'WeKnora rejected the request.',
+        status,
+        detail,
+      );
+    }
+    return response;
+  }
+
+  async function json(path, options, signal) {
+    return withDeadline(signal, requestTimeoutMs, async (deadline) => {
+      const response = await request(`${api}${path}`, { ...options, signal: deadline });
+      const bytes = await collectBytes(response, MAX_JSON_BYTES, invalidResponse, deadline);
+      let value;
+      try {
+        value = JSON.parse(bytes.toString('utf8'));
+      } catch {
+        throw invalidResponse();
+      }
+      if (value?.success !== true || !Object.hasOwn(value, 'data')) throw invalidResponse();
+      return value.data;
+    });
+  }
+
+  async function listKnowledgeBases(signal, { force = false } = {}) {
+    if (!force && kbCache && kbCacheTtlMs > 0 && Date.now() < kbCache.expiresAt) {
+      return kbCache.data;
+    }
+    const data = await json('/knowledge-bases', {}, signal);
+    if (!Array.isArray(data) || !data.every((row) => typeof row?.id === 'string' && PATH_ID.test(row.id))) {
+      throw invalidResponse();
+    }
+    if (kbCacheTtlMs > 0) {
+      kbCache = { data, expiresAt: Date.now() + kbCacheTtlMs };
+    }
+    return data;
+  }
+
+  async function resolveSelectedKbs(signal, requestedTargets) {
+    const allKbs = await listKnowledgeBases(signal);
+    const byId = new Map(allKbs.map((row) => [row.id, row]));
+    if (!configuredIds.every((id) => byId.has(id))) {
+      throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', 'The WeKnora credential cannot access every configured knowledge base.');
+    }
+    const basePool = configuredIds.length ? configuredIds.map((id) => byId.get(id)) : allKbs;
+    if (!basePool.length) {
+      throw new WeknoraError('NO_KNOWLEDGE_BASES', 'The WeKnora credential has no accessible knowledge bases.');
+    }
+    if (!requestedTargets || requestedTargets.length === 0) {
+      return { selectedIds: basePool.map((row) => row.id), byId };
+    }
+    const poolById = new Map(basePool.map((row) => [row.id, row]));
+    const resolved = [];
+    for (const rawTarget of requestedTargets) {
+      const target = typeof rawTarget === 'string' ? rawTarget.trim() : '';
+      if (!target) continue;
+      if (poolById.has(target)) {
+        resolved.push(target);
+        continue;
+      }
+      const lower = target.toLowerCase();
+      const matched = basePool.find((row) => typeof row.name === 'string' && row.name.trim().toLowerCase() === lower)
+        ?? basePool.find((row) => typeof row.name === 'string' && row.name.toLowerCase().includes(lower));
+      if (!matched) {
+        throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', `Knowledge base "${target}" was not found or is not accessible.`);
+      }
+      resolved.push(matched.id);
+    }
+    const uniqueIds = [...new Set(resolved)];
+    if (!uniqueIds.length) {
+      throw new WeknoraError('NO_KNOWLEDGE_BASES', 'No knowledge bases selected.');
+    }
+    return { selectedIds: uniqueIds, byId };
+  }
+
+  function publicUrl(source) {
+    if (typeof source !== 'string' || source.length > 8192 || /[\\\s\x00-\x1f\x7f#]/.test(source)) return undefined;
+    if (!/^https?:\/\//i.test(source) && (!source.startsWith('/') || source.startsWith('//'))) return undefined;
+    if (/^https?:\/\/[^/]*@/i.test(source)) return undefined;
+    let url;
+    try {
+      url = new URL(source, base.origin);
+    } catch {
+      return undefined;
+    }
+    if (url.username || url.password) return undefined;
+    if (url.origin === base.origin) {
+      for (const prefix of new Set(['', deploymentPath])) {
+        const path = url.pathname.slice(prefix.length);
+        if (!url.pathname.startsWith(prefix)) continue;
+        if (/^\/r\/[A-Za-z0-9_-]{1,4096}$/.test(path) && !url.search) return url.href;
+        if (path === `${API_SUFFIX}/files/presigned` && url.search) return url.href;
+      }
+      return undefined;
+    }
+    if (url.protocol === 'https:' && storage.has(url.origin)) return url.href;
+    return undefined;
+  }
+
+  function describeImage(image, sessionId, assistantMessageId, knowledgeBaseId) {
+    const handle = IMAGE_HANDLE.exec(image.source)?.[1];
+    if (handle && (assistantMessageId || knowledgeBaseId)) {
+      const locator = { kind: 'resource', handle };
+      if (sessionId) locator.sessionId = sessionId;
+      if (assistantMessageId) locator.assistantMessageId = assistantMessageId;
+      if (knowledgeBaseId) locator.knowledgeBaseId = knowledgeBaseId;
+      return { ...image, locator };
+    }
+    const url = publicUrl(image.source);
+    return { ...image, locator: url ? { kind: 'public', url } : null };
+  }
+
+  async function ask(query, signal, options = {}) {
+    if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY', 'Enter a WeKnora question.');
+    const { selectedIds, byId } = await resolveSelectedKbs(signal, options.knowledgeBaseIds);
+    const selected = new Set(selectedIds);
+
+    const session = await json('/sessions', { method: 'POST', body: {} }, signal);
+    if (typeof session?.id !== 'string' || !PATH_ID.test(session.id)) throw invalidResponse();
+    const sessionId = session.id;
+    const result = await withDeadline(signal, chatTimeoutMs, async (deadline) => {
+      const response = await request(`${api}/knowledge-chat/${sessionId}?resource_urls=handle`, {
+        method: 'POST', signal: deadline, accept: 'text/event-stream',
+        body: { query: query.trim(), knowledge_base_ids: selectedIds, disable_title: true, channel: 'api' },
+      });
+      return readChat(response, deadline, { idleTimeoutMs: streamIdleTimeoutMs, secret: key });
+    });
+
+    const evidenceScopes = new Map();
+    const references = result.references.filter((row) => row && typeof row === 'object').map((row) => {
+      const title = [row.knowledge_title, row.knowledge_filename, row.title].find((value) => typeof value === 'string' && value) ?? '';
+      const excerpt = typeof row.content === 'string' ? row.content : '';
+      const kb = selected.has(row.knowledge_base_id) ? row.knowledge_base_id : undefined;
+      const images = distinctImages([...markdownImages(excerpt), ...referenceImageRows(row.image_info)]).map((image) => {
+        if (kb && IMAGE_HANDLE.test(image.source)) {
+          if (!evidenceScopes.has(image.source)) evidenceScopes.set(image.source, kb);
+          else if (evidenceScopes.get(image.source) !== kb) evidenceScopes.set(image.source, undefined);
+        }
+        return describeImage(image, sessionId, result.assistantMessageId, kb);
+      });
+      return {
+        title,
+        excerpt,
+        images,
+        ...(kb ? { knowledgeBaseId: kb, knowledgeBaseName: byId.get(kb)?.name ?? kb } : {}),
+      };
+    });
+    const images = distinctImages(markdownImages(result.answer)).map((image) => (
+      describeImage(image, sessionId, result.assistantMessageId, evidenceScopes.get(image.source))
+    ));
+    return {
+      answer: result.answer, images, references, assistantMessageId: result.assistantMessageId,
+      noMatch: result.noMatch || references.length === 0, truncated: result.truncated,
+      knowledgeBases: selectedIds.map((id) => ({ id, name: byId.get(id)?.name ?? id })),
+    };
+  }
+
+  async function search(query, signal, options = {}) {
+    if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY', 'Enter a search query.');
+    const matchCount = Number.isInteger(options.matchCount) && options.matchCount >= 1
+      ? Math.min(options.matchCount, 20)
+      : 6;
+    const { selectedIds, byId } = await resolveSelectedKbs(signal, options.knowledgeBaseIds);
+    const selected = new Set(selectedIds);
+
+    let rawRows = null;
+    try {
+      const data = await json('/knowledge-search?resource_urls=handle', {
+        method: 'POST',
+        body: { query: query.trim(), knowledge_base_ids: selectedIds, match_count: matchCount },
+      }, signal);
+      rawRows = extractSearchRows(data);
+    } catch (error) {
+      if (!(error instanceof WeknoraError) || !SEARCH_FALLBACK_STATUSES.has(error.status)) throw error;
+    }
+
+    if (rawRows === null) {
+      const perKb = await Promise.all(selectedIds.map(async (kbId) => {
+        const data = await json(`/knowledge-bases/${kbId}/hybrid-search?resource_urls=handle`, {
+          method: 'POST',
+          body: { query_text: query.trim(), match_count: matchCount },
+        }, signal);
+        const rows = extractSearchRows(data) ?? [];
+        return rows.map((row) => ({ ...row, knowledge_base_id: row?.knowledge_base_id ?? kbId }));
+      }));
+      rawRows = perKb.flat();
+    }
+
+    const results = rawRows
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => {
+        const title = [row.knowledge_title, row.knowledge_filename, row.title].find((value) => typeof value === 'string' && value) ?? '';
+        const excerpt = typeof row.content === 'string' ? row.content : '';
+        const kb = selected.has(row.knowledge_base_id) ? row.knowledge_base_id : (selectedIds.length === 1 ? selectedIds[0] : undefined);
+        const score = typeof row.score === 'number' && Number.isFinite(row.score) ? row.score : undefined;
+        const images = distinctImages([...markdownImages(excerpt), ...referenceImageRows(row.image_info)]).map((image) => (
+          describeImage(image, undefined, undefined, kb)
+        ));
+        return {
+          title,
+          excerpt,
+          score,
+          knowledgeBaseId: kb,
+          knowledgeBaseName: kb ? (byId.get(kb)?.name ?? kb) : undefined,
+          images,
+        };
+      })
+      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+      .slice(0, matchCount);
+
+    return {
+      query: query.trim(),
+      results,
+      knowledgeBases: selectedIds.map((id) => ({ id, name: byId.get(id)?.name ?? id })),
+    };
+  }
+
+  async function checkConnection(signal) {
+    const started = Date.now();
+    const knowledgeBases = await listKnowledgeBases(signal, { force: true });
+    const latencyMs = Date.now() - started;
+    return { ok: true, baseUrl: api, latencyMs, knowledgeBases };
+  }
+
+  async function fetchImage(locator, signal) {
+    return withDeadline(signal, requestTimeoutMs, async (deadline) => {
+      const options = { signal: deadline, accept: [...RASTER_MIME].join(', ') };
+      let response;
+      if (locator?.kind === 'public') {
+        const url = publicUrl(locator.url);
+        if (!url) throw invalidImage();
+        response = await request(url, { ...options, auth: false });
+      } else if (locator?.kind === 'resource' && typeof locator.handle === 'string' && PATH_ID.test(locator.handle)) {
+        const fileQuery = new URLSearchParams({ file_path: `resource://${locator.handle}` });
+        const kb = locator.knowledgeBaseId;
+        const canUseKb = typeof kb === 'string' && PATH_ID.test(kb) && (!configuredIds.length || configuredIds.includes(kb));
+        if (typeof locator.sessionId === 'string' && PATH_ID.test(locator.sessionId)
+          && typeof locator.assistantMessageId === 'string' && PATH_ID.test(locator.assistantMessageId)) {
+          try {
+            response = await request(`${api}/sessions/${locator.sessionId}/messages/${locator.assistantMessageId}/files?${fileQuery}`, options);
+          } catch (error) {
+            if (!canUseKb || !FALLBACK_STATUSES.has(error.status)) throw error;
+          }
+        }
+        if (!response && canUseKb) response = await request(`${api}/knowledge-bases/${kb}/files?${fileQuery}`, options);
+      }
+      if (!response) throw invalidImage();
+      const mimeType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+      if (!RASTER_MIME.has(mimeType)) {
+        if (response.body) ignoreCancellation(response.body);
+        throw new WeknoraError('UNSUPPORTED_IMAGE', 'WeKnora did not return a supported raster image.');
+      }
+      const bytes = await collectBytes(response, MAX_IMAGE_BYTES, imageTooLarge, deadline);
+      if (!bytes.length) throw invalidImage();
+      return { bytes, mimeType };
+    });
+  }
+
+  return { listKnowledgeBases, ask, search, checkConnection, fetchImage };
+}

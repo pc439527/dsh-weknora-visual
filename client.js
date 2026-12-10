@@ -1,0 +1,662 @@
+window.__ModuleLoader__.load({
+  id: '@local/dsh-weknora-visual',
+  factory(require) {
+    const { createElement: h, createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } = require('react');
+    const ImageViewer = createContext(null);
+    const locale = 'weknora-visual';
+    const prefix = '/weknora';
+    const dictionaries = {
+      en: {
+        toggle: 'WeKnora', tooltip: 'Ask WeKnora knowledge bases',
+        pending: 'Searching WeKnora…', pendingHint: 'Waiting for WeKnora to retrieve and answer. Use /weknora-search for instant chunk retrieval.',
+        pendingSearch: 'Searching chunks in WeKnora…', pendingKbs: 'Loading WeKnora knowledge bases…', pendingStatus: 'Checking WeKnora connection…',
+        failed: 'WeKnora could not answer.', retry: 'Restore for WeKnora retry', regular: 'Restore for ordinary chat',
+        invalid: 'This WeKnora result could not be displayed.', noMatch: 'No matching knowledge was found.',
+        truncated: 'Some result content was omitted.', references: 'References', source: 'Source',
+        restore: 'Restore question', draftInUse: 'The composer already contains a draft.',
+        restored: 'Draft inserted into the composer.', image: 'WeKnora image',
+        unavailable: 'Image unavailable', enlarge: 'Enlarge image', close: 'Close image',
+        searchTitle: 'WeKnora Search', searchEmpty: 'No matching chunks found.', hits: 'hits', score: 'Score',
+        kbsTitle: 'WeKnora Knowledge Bases', kbsEmpty: 'No accessible knowledge bases.',
+        kbName: 'Name', kbId: 'ID', kbType: 'Type', kbScope: 'Status', kbActive: 'Active', kbFiltered: 'Excluded',
+        kbAskAction: 'Ask', kbSearchAction: 'Search', kbHint: 'Tip: use /weknora --kb <ID or name> <question> to target a specific base.',
+        statusTitle: 'WeKnora Status', statusOk: 'Connected', statusErr: 'Not Ready',
+        statusUrl: 'Server URL', statusAuth: 'Auth Source', statusLatency: 'Latency', statusKbs: 'Accessible Bases',
+        authConfig: 'Plugin Settings (API Key)', authNone: 'Not configured',
+        statusSetupHint: 'Open Plugin Settings for WeKnora to configure baseUrl and apiKey (or set WEKNORA_API_KEY in DSH credentials).',
+      },
+      zh: {
+        toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
+        pending: '正在检索知识并生成回答…', pendingHint: '正在等待 WeKnora 服务端返回；如需秒级查原文/表格/配图，可使用 /weknora-search。',
+        pendingSearch: '正在检索 WeKnora 知识库切片…', pendingKbs: '正在获取 WeKnora 知识库列表…', pendingStatus: '正在检测 WeKnora 连接状态…',
+        failed: 'WeKnora 未能回答。', retry: '恢复问题以重试 WeKnora', regular: '恢复为普通对话草稿',
+        invalid: '无法显示此 WeKnora 结果。', noMatch: '没有找到匹配的知识。',
+        truncated: '部分结果内容已省略。', references: '参考资料', source: '来源',
+        restore: '恢复问题', draftInUse: '输入框中已有草稿。',
+        restored: '已写入输入框。', image: 'WeKnora 图片',
+        unavailable: '图片无法显示', enlarge: '放大图片', close: '关闭图片',
+        searchTitle: 'WeKnora 知识检索', searchEmpty: '未检索到匹配的知识切片。', hits: '条命中', score: '相关度',
+        kbsTitle: 'WeKnora 知识库列表', kbsEmpty: '当前 API Key 下没有可见的知识库。',
+        kbName: '名称', kbId: 'ID', kbType: '类型', kbScope: '状态', kbActive: '默认启用', kbFiltered: '未纳入默认',
+        kbAskAction: '提问', kbSearchAction: '检索', kbHint: '提示：可用 /weknora --kb <ID或名称> <问题> 或 /weknora-search --kb <ID或名称> <关键词> 指定知识库。',
+        statusTitle: 'WeKnora 状态诊断', statusOk: '连接正常', statusErr: '未就绪',
+        statusUrl: '服务地址', statusAuth: '鉴权方式', statusLatency: '响应耗时', statusKbs: '可见知识库',
+        authConfig: '插件设置（直接填写 API Key）', authNone: '未配置',
+        statusSetupHint: '请在 DSH 插件设置中填写 WeKnora 服务地址（baseUrl）和 API Key（或在 DSH 凭证管理中配置 WEKNORA_API_KEY）。',
+      },
+    };
+
+    const styles = `
+      .weknora-button { min-block-size: 28px; min-inline-size: 28px; padding: 2px 8px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
+      .weknora-button-sm { min-block-size: 24px; padding: 1px 8px; font-size: 12px; }
+      .weknora-toggle { display: inline-flex; align-items: center; gap: 4px; }
+      .weknora-toggle svg { flex: none; }
+      .weknora-button:hover:not(:disabled), .weknora-button[aria-pressed="true"] {
+        background: var(--dsw-alias-markdown-code-block); }
+      .weknora-button:disabled { opacity: .55; cursor: default; }
+      .weknora-button:focus-visible, .weknora-card :is(summary, a, button):focus-visible {
+        outline: 2px solid currentColor; outline-offset: 2px; }
+      .weknora-card { display: grid; gap: 10px; min-inline-size: 0; padding: 12px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+      .weknora-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .weknora-badge { display: inline-flex; align-items: center; padding: 1px 7px; font-size: 12px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px;
+        color: var(--dsw-alias-label-caption); }
+      .weknora-badge-ok { color: #22c55e; border-color: color-mix(in srgb, #22c55e 45%, transparent); }
+      .weknora-badge-err { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
+      .weknora-card :is(p, pre, blockquote, h3, h4, h5, h6) { margin: 0; }
+      .weknora-question, .weknora-excerpt { white-space: pre-wrap; }
+      .weknora-caption { color: var(--dsw-alias-label-caption); font-size: 0.92em; }
+      .weknora-error { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
+      .weknora-body { display: grid; gap: 8px; min-inline-size: 0; line-height: 1.6; }
+      .weknora-body :is(ol, ul) { margin: 0; padding-inline-start: 22px; display: grid; gap: 3px; }
+      .weknora-body blockquote { border-inline-start: 2px solid var(--dsw-alias-border-l1); padding-inline-start: 10px; color: var(--dsw-alias-label-caption); }
+      .weknora-body pre { background: var(--dsw-alias-markdown-code-block); overflow: auto; padding: 8px 10px; border-radius: 6px; font-size: 0.9em; }
+      .weknora-body code { background: var(--dsw-alias-markdown-code-block); padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }
+      .weknora-body pre code { background: transparent; padding: 0; }
+      .weknora-code-block { display: grid; gap: 4px; min-inline-size: 0; }
+      .weknora-code-lang { font-size: 11px; color: var(--dsw-alias-label-caption); text-transform: uppercase; letter-spacing: 0.04em; }
+      .weknora-body a { color: inherit; text-decoration: underline; }
+      .weknora-hr { border: 0; border-top: 1px solid var(--dsw-alias-border-l1); margin: 4px 0; }
+      .weknora-table-wrap { overflow-x: auto; max-inline-size: 100%; }
+      .weknora-table { border-collapse: collapse; inline-size: 100%; font-size: 0.92em; }
+      .weknora-table :is(th, td) { border: 1px solid var(--dsw-alias-border-l1); padding: 6px 8px; text-align: start; vertical-align: top; }
+      .weknora-table th { background: var(--dsw-alias-markdown-code-block); font-weight: 600; }
+      .weknora-ref-list { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 10px; }
+      .weknora-ref-item { display: grid; gap: 4px; }
+      .weknora-chunk-list { display: grid; gap: 10px; }
+      .weknora-chunk { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; }
+      .weknora-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.93em; }
+      .weknora-kv dt { color: var(--dsw-alias-label-caption); }
+      .weknora-kv dd { margin: 0; word-break: break-all; }
+      .weknora-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+      .weknora-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 6px; }
+      .weknora-image { display: inline-block; vertical-align: middle; padding: 2px; max-inline-size: 100%; }
+      .weknora-image img { display: block; max-inline-size: min(240px, 100%); max-block-size: 180px;
+        border-radius: inherit; object-fit: contain; }
+      .weknora-dialog { max-inline-size: min(90vw, 1200px); max-block-size: 90dvh; padding: 12px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); }
+      .weknora-dialog img { display: block; max-inline-size: 100%; max-block-size: 74dvh;
+        object-fit: contain; margin-block-start: 8px; }
+      .weknora-card summary { min-block-size: 24px; cursor: pointer; }
+      .weknora-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .weknora-pending { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+      .weknora-spinner { inline-size: 14px; block-size: 14px; flex: none;
+        border: 2px solid var(--dsw-alias-border-l1); border-top-color: currentColor;
+        border-radius: 50%; animation: weknora-spin 900ms linear infinite; }
+      @keyframes weknora-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .weknora-spinner { animation-duration: 2400ms; } }
+      .weknora-elapsed { font-variant-numeric: tabular-nums; }
+    `;
+
+    function inputReady(input, busy) {
+      return !busy && input?.phase === 'plain' && !input.claim
+        && input.attachmentIds.length === 0 && input.occurrences.length === 0;
+    }
+
+    function sessionBusy(session) {
+      return session.running || session.removed || session.pendingSubmissions.length > 0;
+    }
+
+    function commandMatch(draft) {
+      return /^\s*\/weknora(?=\s|$)[ \t]?/u.exec(draft);
+    }
+
+    function ComposerToggle({ useInput, useSession, inputActions, t }) {
+      const input = useInput(value => value);
+      const busy = useSession(sessionBusy);
+      const match = commandMatch(input.draft);
+      const claimed = input.phase === 'claimed' && input.claim?.name === 'weknora';
+      const canRemoveClaim = claimed && match?.index === 0 && match[0].startsWith(prefix)
+        && !busy && input.attachmentIds.length === 0 && input.occurrences.length === 0;
+      const allowed = canRemoveClaim || (inputReady(input, busy) && (match || !input.draft.trimStart().startsWith('/')));
+      function toggle() {
+        if (!allowed) return;
+        const { draftRev } = input;
+        if (canRemoveClaim) {
+          // A command chip occupies one editor coordinate regardless of its displayed length.
+          inputActions.insertText('', { start: 0, end: 1 + match[0].length - prefix.length, draftRev });
+          return;
+        }
+        const start = match ? match[0].indexOf(prefix) : 0;
+        const end = match ? match[0].length : start;
+        inputActions.insertText(match ? '' : `${prefix} `, { start, end, draftRev });
+      }
+      return h('button', {
+        type: 'button', className: 'weknora-button weknora-toggle', disabled: !allowed,
+        title: t('tooltip'), 'aria-pressed': Boolean(claimed || match), onClick: toggle,
+        onMouseDown: event => { event.preventDefault(); },
+      }, h('svg', {
+        width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, h('path', { d: 'M12 6C9.4 4 6.8 4 3 5v13c3.8-1 6.4-1 9 1 2.6-2 5.2-2 9-1V5c-3.8-1-6.4-1-9 1Zm0 0v13' })),
+      t('toggle'));
+    }
+
+    // These paths are issued by the Host and resolved under the Web document's deployment path.
+    function imageRecord(value) {
+      if (typeof value?.source !== 'string' || !value.source || typeof value.path !== 'string') return null;
+      if (value.path !== '' && !/^api\/weknora-visual\/image\?token=[A-Za-z0-9_-]{1,6000}$/u.test(value.path)) return null;
+      return { source: value.source, path: value.path, alt: typeof value.alt === 'string' ? value.alt : '' };
+    }
+
+    function imageList(values, seenSources = new Set(), seenPaths = new Set()) {
+      if (!Array.isArray(values)) return [];
+      const images = [];
+      for (const value of values) {
+        const image = imageRecord(value);
+        if (!image || seenSources.has(image.source) || (image.path && seenPaths.has(image.path))) continue;
+        seenSources.add(image.source);
+        if (image.path) seenPaths.add(image.path);
+        images.push(image);
+      }
+      return images;
+    }
+
+    function cleanCitationMarkup(text) {
+      if (typeof text !== 'string') return '';
+      return text
+        .replace(/<think\b[^>]*>[\s\S]*?<\/think>/giu, '')
+        .replace(/<think\b[^>]*>[\s\S]*$/giu, '')
+        .replace(/<(?:kb|ref)\b[^>]*\/>/giu, '')
+        .replace(/<ref\b[^>]*>([\s\S]*?)<\/ref>/giu, '$1')
+        .replace(/<(?:kb|ref)\b[^>]*$/giu, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+    }
+
+    function parseJsonOutcome(text) {
+      try {
+        const result = JSON.parse(text);
+        return result && typeof result === 'object' ? result : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function parseAskOutcome(text) {
+      const result = parseJsonOutcome(text);
+      if (result?.version !== 1 || typeof result.answer !== 'string'
+        || !Array.isArray(result.images) || !Array.isArray(result.references)) return null;
+      const images = imageList(result.images, new Set(), new Set());
+      return {
+        answer: cleanCitationMarkup(result.answer),
+        images,
+        references: result.references.filter(value => typeof value?.title === 'string'
+          && typeof value.excerpt === 'string').map(value => ({
+            title: cleanCitationMarkup(value.title),
+            excerpt: cleanCitationMarkup(value.excerpt),
+            knowledgeBaseName: typeof value.knowledgeBaseName === 'string' ? value.knowledgeBaseName : '',
+            images: imageList(value.images, new Set(), new Set()),
+          })),
+        knowledgeBases: Array.isArray(result.knowledgeBases) ? result.knowledgeBases : [],
+        noMatch: result.noMatch === true,
+        truncated: result.truncated === true,
+      };
+    }
+
+    function ImagePreview({ image, alt, t }) {
+      const [failed, setFailed] = useState(false);
+      const show = useContext(ImageViewer);
+      const src = image.path;
+      const description = alt || image.alt || t('image');
+      if (failed || !src) {
+        return h('span', { className: 'weknora-caption', role: failed ? 'status' : undefined },
+          `${t('unavailable')} · ${description}`);
+      }
+      return h('button', {
+        type: 'button', className: 'weknora-button weknora-image',
+        onClick: event => { show({ src, description, opener: event.currentTarget }); },
+        'aria-label': `${t('enlarge')} · ${description}`, 'aria-haspopup': 'dialog',
+      }, h('img', { src, alt: description, loading: 'lazy', decoding: 'async', onError: () => setFailed(true) }));
+    }
+
+    function ImageDialog({ preview, dismiss, t }) {
+      const [failed, setFailed] = useState(false);
+      const dialog = useRef(null);
+      const name = useId();
+      useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+      return h('dialog', {
+        className: 'weknora-dialog', ref: dialog, 'aria-labelledby': name,
+        onClose: () => { dismiss(null); preview.opener?.focus?.(); },
+      },
+      h('button', { className: 'weknora-button', type: 'button',
+        onClick: () => dialog.current?.close() }, t('close')),
+      h('p', { id: name }, preview.description),
+      failed ? h('p', { role: 'status' }, t('unavailable'))
+        : h('img', { src: preview.src, alt: preview.description, onError: () => setFailed(true) }));
+    }
+
+    function renderGallery(images, t) {
+      if (images.length === 0) return null;
+      return h('div', { className: 'weknora-gallery' }, images.map((image, index) =>
+        h(ImagePreview, { key: `${index}:${image.path}`, image, t })));
+    }
+
+    function safeHref(destination) {
+      if (!/^https?:\/\//iu.test(destination)) return null;
+      try {
+        const url = new URL(destination);
+        return url.username || url.password ? null : url.href;
+      } catch {
+        return null;
+      }
+    }
+
+    // Render the Markdown subset directly to fixed React elements. Raw HTML stays text.
+    // Underscore emphasis requires non-word boundaries so identifiers like max_completion_tokens stay intact.
+    function renderInline(text, images, used, t, depth = 0, links = true) {
+      if (depth >= 8) return [text];
+      const pattern = /\\(?<escaped>[\\`*_[\]<>!])|(?<ticks>`+)(?<code>[^`]*?)\k<ticks>|(?<imagePrefix>!?)\[(?<label>[^\[\]\n]*)\]\((?:<(?<angleUrl>[^>\n]+)>|(?<plainUrl>(?:[^\s()<>]|\([^()\s]*\))+))(?:[ \t]+["'][^\n]*?["'])?\)|(?<starEmph>\*\*|~~|\*)(?<starContent>\S(?:.*?\S)?)\k<starEmph>|(?<![A-Za-z0-9_])(?<underEmph>__|_)(?<underContent>\S(?:.*?\S)?)\k<underEmph>(?![A-Za-z0-9_])/gu;
+      const parts = [];
+      let end = 0;
+      for (const match of text.matchAll(pattern)) {
+        const { escaped, ticks, code, imagePrefix, label, angleUrl, plainUrl, starEmph, starContent, underEmph, underContent } = match.groups;
+        const key = match.index;
+        parts.push(text.slice(end, key));
+        end = key + match[0].length;
+        if (escaped) parts.push(escaped);
+        else if (ticks) parts.push(h('code', { key }, code));
+        else if (imagePrefix === '!') {
+          const image = images.get(angleUrl ?? plainUrl);
+          if (image && links) {
+            used.add(image.source);
+            parts.push(h(ImagePreview, { key: `${key}:${image.path}`, image, alt: label, t }));
+          } else {
+            parts.push(h('span', { key, className: 'weknora-caption' },
+              label ? `${t('unavailable')} · ${label}` : t('unavailable')));
+          }
+        } else if (label !== undefined) {
+          const href = links && safeHref(angleUrl ?? plainUrl);
+          const children = renderInline(label, images, used, t, depth + 1, false);
+          parts.push(href ? h('a', { key, href, target: '_blank', rel: 'noopener noreferrer' }, children)
+            : h(Fragment, { key }, children));
+        } else {
+          const emphasis = starEmph ?? underEmph;
+          const content = starContent ?? underContent;
+          const tag = emphasis === '~~' ? 'del' : emphasis.length === 2 ? 'strong' : 'em';
+          parts.push(h(tag, { key }, renderInline(content, images, used, t, depth + 1, links)));
+        }
+      }
+      parts.push(text.slice(end));
+      return parts;
+    }
+
+    function isTableSeparator(line) {
+      return typeof line === 'string' && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/u.test(line);
+    }
+
+    function splitTableCells(line) {
+      const trimmed = line.trim().replace(/^\|/u, '').replace(/\|$/u, '');
+      return trimmed.split(/(?<!\\)\|/u).map(cell => cell.replace(/\\\|/gu, '|').trim());
+    }
+
+    function renderParagraphLines(lines, inline) {
+      const nodes = [];
+      lines.forEach((line, idx) => {
+        if (idx > 0) nodes.push(h('br', { key: `br-${idx}` }));
+        nodes.push(h(Fragment, { key: `ln-${idx}` }, inline(line)));
+      });
+      return nodes;
+    }
+
+    function renderMarkdown(text, records, t, showUnusedGallery = true) {
+      const images = new Map((records ?? []).map(image => [image.source, image]));
+      const used = new Set();
+      const blocks = [];
+      const lines = (text || '').replace(/\r\n?/gu, '\n').split('\n');
+      const listPattern = /^ {0,6}([-+*]|\d{1,9}[.)])\s+(.*)$/u;
+      const fencePattern = /^ {0,3}(`{3,}|~{3,})([^\s`~]*)/u;
+      const headingPattern = /^ {0,3}(#{1,6})[ \t]+(.+)$/u;
+      const quotePattern = /^ {0,3}> ?/u;
+      const hrPattern = /^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/u;
+      const inline = value => renderInline(value, images, used, t);
+      let index = 0;
+      while (index < lines.length) {
+        const key = index;
+        const line = lines[index++];
+        if (!line.trim()) continue;
+        const fenceMatch = fencePattern.exec(line);
+        const heading = headingPattern.exec(line);
+        const item = listPattern.exec(line);
+        if (fenceMatch) {
+          const fence = fenceMatch[1];
+          const lang = fenceMatch[2] || '';
+          const closeFence = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`, 'u');
+          const start = index;
+          while (index < lines.length && !closeFence.test(lines[index])) index++;
+          blocks.push(h('div', { key, className: 'weknora-code-block' },
+            lang && h('span', { className: 'weknora-code-lang' }, lang),
+            h('pre', null, h('code', null, lines.slice(start, index).join('\n'))),
+          ));
+          index++;
+        } else if (hrPattern.test(line)) {
+          blocks.push(h('hr', { key, className: 'weknora-hr' }));
+        } else if (heading) {
+          blocks.push(h(`h${Math.min(6, heading[1].length + 2)}`, { key }, inline(heading[2])));
+        } else if (line.includes('|') && index < lines.length && isTableSeparator(lines[index])) {
+          const headers = splitTableCells(line);
+          index++; // consume separator
+          const rows = [];
+          while (index < lines.length && lines[index].trim() && lines[index].includes('|')) {
+            rows.push(splitTableCells(lines[index++]));
+          }
+          blocks.push(h('div', { key, className: 'weknora-table-wrap' },
+            h('table', { className: 'weknora-table' },
+              h('thead', null, h('tr', null, headers.map((cell, ci) => h('th', { key: ci }, inline(cell))))),
+              rows.length > 0 && h('tbody', null, rows.map((row, ri) => h('tr', { key: ri },
+                headers.map((_, ci) => h('td', { key: ci }, inline(row[ci] ?? '')))))),
+            ),
+          ));
+        } else if (item) {
+          const ordered = /^\d/u.test(item[1]);
+          const items = [h('li', { key }, inline(item[2]))];
+          while (index < lines.length) {
+            const next = listPattern.exec(lines[index]);
+            if (!next || /^\d/u.test(next[1]) !== ordered) break;
+            items.push(h('li', { key: index++ }, inline(next[2])));
+          }
+          const props = ordered ? { key, start: Number.parseInt(item[1], 10) } : { key };
+          blocks.push(h(ordered ? 'ol' : 'ul', props, items));
+        } else if (quotePattern.test(line)) {
+          const quote = [line.replace(quotePattern, '')];
+          while (index < lines.length && quotePattern.test(lines[index])) {
+            quote.push(lines[index++].replace(quotePattern, ''));
+          }
+          blocks.push(h('blockquote', { key }, renderParagraphLines(quote, inline)));
+        } else {
+          const paragraph = [line];
+          while (index < lines.length && lines[index].trim()
+            && !fencePattern.test(lines[index]) && !hrPattern.test(lines[index])
+            && !headingPattern.test(lines[index]) && !listPattern.test(lines[index])
+            && !quotePattern.test(lines[index])
+            && !(lines[index].includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1]))) {
+            paragraph.push(lines[index++]);
+          }
+          blocks.push(h('p', { key }, renderParagraphLines(paragraph, inline)));
+        }
+      }
+      return h('div', { className: 'weknora-body' }, blocks,
+        showUnusedGallery ? renderGallery([...images.values()].filter(image => !used.has(image.source)), t) : null);
+    }
+
+    function PendingStatus({ t, labelKey = 'pending', hintKey }) {
+      const [seconds, setSeconds] = useState(0);
+      useEffect(() => {
+        const started = Date.now();
+        const id = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+        return () => clearInterval(id);
+      }, []);
+      const elapsed = seconds >= 60
+        ? `${Math.floor(seconds / 60)}m${seconds % 60}s`
+        : `${seconds}s`;
+      return h('div', { className: 'weknora-pending', role: 'status' },
+        h('span', { className: 'weknora-spinner', 'aria-hidden': true }),
+        h('span', null, t(labelKey)),
+        h('span', { className: 'weknora-elapsed', 'aria-label': `${seconds} s` }, elapsed),
+        hintKey && h('span', { className: 'weknora-caption' }, t(hintKey)),
+      );
+    }
+
+    function CommandCard({ node, useInput, useSession, inputActions, t }) {
+      const question = typeof node.args === 'string' ? node.args : '';
+      const outcome = node.outcome;
+      const result = useMemo(() => outcome?.kind === 'success' ? parseAskOutcome(outcome.text) : null,
+        [outcome?.kind, outcome?.text]);
+      const restoredDraft = result?.noMatch ? question : `${prefix} ${question}`;
+      const restoreLabel = result?.noMatch ? 'regular' : outcome?.kind === 'error' ? 'retry' : 'restore';
+      const draftExists = useInput(input => input.draft !== '');
+      const draftIsQuestion = useInput(input => input.draft === restoredDraft);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+      const busy = useSession(sessionBusy);
+      const [restored, setRestored] = useState(false);
+      const [preview, setPreview] = useState(null);
+      const content = useMemo(() => result && renderMarkdown(result.answer, result.images, t, true), [result, t]);
+      const canRestore = !busy && emptyDraftRevision !== null;
+      function restore() {
+        if (canRestore && question.trim()) {
+          setRestored(inputActions.insertText(restoredDraft, { start: 0, end: 0, draftRev: emptyDraftRevision }));
+        }
+      }
+      return h(ImageViewer.Provider, { value: setPreview }, h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, t('toggle')),
+          ...(result?.knowledgeBases ?? []).map(kb => h('span', { key: kb.id, className: 'weknora-badge' }, kb.name || kb.id)),
+        ),
+        question && h('p', { className: 'weknora-question' }, question),
+        !outcome && h(PendingStatus, { t, labelKey: 'pending', hintKey: 'pendingHint' }),
+        outcome && !result && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        result && h(Fragment, null,
+          result.noMatch && h('p', { className: 'weknora-caption' }, t('noMatch')),
+          content,
+          result.references.length > 0 && h('details', null,
+            h('summary', null, `${t('references')} (${result.references.length})`),
+            h('ol', { className: 'weknora-ref-list' }, result.references.map((reference, index) => h('li', { key: index, className: 'weknora-ref-item' },
+              h('div', { className: 'weknora-header' },
+                h('strong', null, reference.title || t('source')),
+                reference.knowledgeBaseName && h('span', { className: 'weknora-badge' }, reference.knowledgeBaseName),
+              ),
+              reference.excerpt && renderMarkdown(reference.excerpt, reference.images, t, true),
+            ))),
+          ),
+          result.truncated && h('p', { className: 'weknora-caption' }, t('truncated')),
+        ),
+        outcome && question.trim() && h('footer', null,
+          h('button', { type: 'button', className: 'weknora-button', disabled: !canRestore,
+            onClick: restore }, t(restoreLabel)),
+          h('span', { className: 'weknora-caption', role: 'status' },
+            restored && draftIsQuestion ? t('restored') : draftExists ? t('draftInUse') : null),
+        ),
+        preview && h(ImageDialog, { preview, dismiss: setPreview, t }),
+      ));
+    }
+
+    function SearchCard({ node, t }) {
+      const query = typeof node.args === 'string' ? node.args : '';
+      const outcome = node.outcome;
+      const [preview, setPreview] = useState(null);
+      const data = useMemo(() => {
+        if (outcome?.kind !== 'success') return null;
+        const parsed = parseJsonOutcome(outcome.text);
+        if (parsed?.version !== 1 || parsed?.kind !== 'search' || !Array.isArray(parsed.results)) return null;
+        return {
+          query: parsed.query || query,
+          knowledgeBases: Array.isArray(parsed.knowledgeBases) ? parsed.knowledgeBases : [],
+          results: parsed.results.map(item => ({
+            title: cleanCitationMarkup(item?.title || ''),
+            excerpt: cleanCitationMarkup(item?.excerpt || ''),
+            score: typeof item?.score === 'number' ? item.score : undefined,
+            knowledgeBaseName: item?.knowledgeBaseName || item?.knowledgeBaseId || '',
+            images: imageList(item?.images, new Set(), new Set()),
+          })),
+        };
+      }, [outcome?.kind, outcome?.text, query]);
+
+      return h(ImageViewer.Provider, { value: setPreview }, h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, t('searchTitle')),
+          data && h('span', { className: 'weknora-badge' }, `${data.results.length} ${t('hits')}`),
+          ...(data?.knowledgeBases ?? []).map(kb => h('span', { key: kb.id, className: 'weknora-badge' }, kb.name || kb.id)),
+        ),
+        query && h('p', { className: 'weknora-question' }, query),
+        !outcome && h(PendingStatus, { t, labelKey: 'pendingSearch' }),
+        outcome && !data && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        data && data.results.length === 0 && h('p', { className: 'weknora-caption' }, t('searchEmpty')),
+        data && data.results.length > 0 && h('div', { className: 'weknora-chunk-list' },
+          data.results.map((item, idx) => h('section', { key: idx, className: 'weknora-chunk' },
+            h('div', { className: 'weknora-header' },
+              h('strong', null, `${idx + 1}. ${item.title || t('source')}`),
+              item.knowledgeBaseName && h('span', { className: 'weknora-badge' }, item.knowledgeBaseName),
+              item.score !== undefined && h('span', { className: 'weknora-badge' }, `${t('score')} ${(item.score * 100).toFixed(1)}%`),
+            ),
+            renderMarkdown(item.excerpt, item.images, t, true),
+          )),
+        ),
+        preview && h(ImageDialog, { preview, dismiss: setPreview, t }),
+      ));
+    }
+
+    function KbsCard({ node, useInput, useSession, inputActions, t }) {
+      const outcome = node.outcome;
+      const busy = useSession(sessionBusy);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+      const draftExists = useInput(input => input.draft !== '');
+      const [inserted, setInserted] = useState(false);
+      const data = useMemo(() => {
+        if (outcome?.kind !== 'success') return null;
+        const parsed = parseJsonOutcome(outcome.text);
+        if (parsed?.version !== 1 || parsed?.kind !== 'kbs' || !Array.isArray(parsed.knowledgeBases)) return null;
+        return parsed;
+      }, [outcome?.kind, outcome?.text]);
+
+      const canInsert = !busy && emptyDraftRevision !== null;
+      function insertCommand(cmd) {
+        if (!canInsert) return;
+        setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
+      }
+
+      return h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, t('kbsTitle')),
+          data && h('span', { className: 'weknora-badge' }, `${data.knowledgeBases.length}`),
+        ),
+        !outcome && h(PendingStatus, { t, labelKey: 'pendingKbs' }),
+        outcome && !data && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        data && data.knowledgeBases.length === 0 && h('p', { className: 'weknora-caption' }, t('kbsEmpty')),
+        data && data.knowledgeBases.length > 0 && h(Fragment, null,
+          h('div', { className: 'weknora-table-wrap' },
+            h('table', { className: 'weknora-table' },
+              h('thead', null, h('tr', null,
+                h('th', null, t('kbName')),
+                h('th', null, t('kbId')),
+                h('th', null, t('kbType')),
+                h('th', null, t('kbScope')),
+                h('th', null, ''),
+              )),
+              h('tbody', null, data.knowledgeBases.map(kb => h('tr', { key: kb.id },
+                h('td', null,
+                  h('strong', null, kb.name),
+                  kb.description && h('div', { className: 'weknora-caption' }, kb.description),
+                ),
+                h('td', null, h('code', null, kb.id)),
+                h('td', null, kb.type || '—'),
+                h('td', null, h('span', { className: `weknora-badge ${kb.selected ? 'weknora-badge-ok' : ''}` },
+                  kb.selected ? t('kbActive') : t('kbFiltered'))),
+                h('td', null, h('div', { className: 'weknora-actions' },
+                  h('button', {
+                    type: 'button', className: 'weknora-button weknora-button-sm', disabled: !canInsert,
+                    onClick: () => insertCommand(`/weknora --kb ${kb.id} `),
+                  }, t('kbAskAction')),
+                  h('button', {
+                    type: 'button', className: 'weknora-button weknora-button-sm', disabled: !canInsert,
+                    onClick: () => insertCommand(`/weknora-search --kb ${kb.id} `),
+                  }, t('kbSearchAction')),
+                )),
+              ))),
+            ),
+          ),
+          h('p', { className: 'weknora-caption' },
+            inserted ? t('restored') : draftExists ? `${t('kbHint')} (${t('draftInUse')})` : t('kbHint')),
+        ),
+      );
+    }
+
+    function StatusCard({ node, t }) {
+      const outcome = node.outcome;
+      const data = useMemo(() => {
+        if (outcome?.kind !== 'success') return null;
+        const parsed = parseJsonOutcome(outcome.text);
+        if (parsed?.version !== 1 || parsed?.kind !== 'status') return null;
+        return parsed;
+      }, [outcome?.kind, outcome?.text]);
+
+      const authText = data?.authSource === 'config'
+        ? t('authConfig')
+        : data?.authSource === 'none'
+          ? t('authNone')
+          : (data?.authSource || t('authNone'));
+
+      return h('article', { className: 'weknora-card' },
+        h('div', { className: 'weknora-header' },
+          h('strong', null, t('statusTitle')),
+          data && h('span', { className: `weknora-badge ${data.ok ? 'weknora-badge-ok' : 'weknora-badge-err'}` },
+            data.ok ? t('statusOk') : t('statusErr')),
+        ),
+        !outcome && h(PendingStatus, { t, labelKey: 'pendingStatus' }),
+        outcome && !data && h('p', { className: 'weknora-error', role: 'alert' },
+          outcome.kind === 'error' ? outcome.text || t('failed') : t('invalid')),
+        data && h(Fragment, null,
+          h('dl', { className: 'weknora-kv' },
+            h('dt', null, t('statusUrl')),
+            h('dd', null, data.baseUrl || '—'),
+            h('dt', null, t('statusAuth')),
+            h('dd', null, authText),
+            data.ok && h(Fragment, null,
+              h('dt', null, t('statusLatency')),
+              h('dd', null, `${data.latencyMs ?? 0} ms`),
+              h('dt', null, t('statusKbs')),
+              h('dd', null, `${data.accessibleKbCount ?? 0}`),
+            ),
+          ),
+          !data.ok && h('p', { className: 'weknora-error', role: 'alert' }, data.error || t('failed')),
+          !data.ok && h('p', { className: 'weknora-caption' }, t('statusSetupHint')),
+        ),
+      );
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(locale, dictionaries), 'weknora: localized controls');
+        ctx.effect(() => {
+          const tag = document.createElement('style');
+          tag.textContent = styles;
+          document.head.append(tag);
+          return () => tag.remove();
+        }, 'weknora: client styles');
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left', id: 'weknora-visual', locale,
+        }, ComposerToggle));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora', locale,
+        }, CommandCard));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora-search', locale,
+        }, SearchCard));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora-kbs', locale,
+        }, KbsCard));
+        ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
+          name: 'conversation.chat.commandview', key: 'weknora-status', locale,
+        }, StatusCard));
+      },
+    };
+  },
+});

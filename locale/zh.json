@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "title": "WeKnora 知识库问答",
+    "description": "在插件设置中配置 WeKnora 服务地址与 API Key，即可通过 /weknora、/weknora-search、/weknora-kbs、/weknora-status 命令与 Agent 工具进行图文并茂的知识库检索与问答。"
+  },
+  "config": {
+    "baseUrl": "WeKnora 服务地址（例如 https://weknora.example.com，可带 /api/v1）",
+    "apiKey": "WeKnora API Key（直接填写；留空则使用下方凭证引用）",
+    "apiKeyEnv": "DSH 凭证名称或环境变量名（上方 API Key 留空时生效）",
+    "tenantId": "可选：WeKnora 租户 ID（X-Tenant-ID）",
+    "knowledgeBaseIds": "可选：默认检索的知识库 ID 列表（留空表示全部可见知识库）",
+    "storageOrigins": "可选：允许加载外部公开图片的 HTTPS 源地址列表",
+    "defaultSearchCount": "纯检索（/weknora-search）默认返回切片数量",
+    "requestTimeoutMs": "普通 API 请求超时（毫秒）",
+    "chatTimeoutMs": "问答总超时（毫秒）",
+    "streamIdleTimeoutMs": "问答流空闲超时（毫秒）"
+  }
+}

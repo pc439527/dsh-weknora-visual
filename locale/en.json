@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "title": "WeKnora Knowledge Base",
+    "description": "Configure your WeKnora server URL and API key in plugin settings to query, search, and browse knowledge bases with inline images via /weknora, /weknora-search, /weknora-kbs, /weknora-status, and agent tools."
+  },
+  "config": {
+    "baseUrl": "WeKnora server URL (e.g. https://weknora.example.com, optional /api/v1 suffix)",
+    "apiKey": "WeKnora API Key (direct input; leave empty to use the credential reference below)",
+    "apiKeyEnv": "DSH credential reference or environment variable name (used when API Key is empty)",
+    "tenantId": "Optional WeKnora tenant ID (X-Tenant-ID)",
+    "knowledgeBaseIds": "Optional default knowledge base IDs (leave empty for all accessible bases)",
+    "storageOrigins": "Optional allowed HTTPS origins for external public images",
+    "defaultSearchCount": "Default chunk count for /weknora-search",
+    "requestTimeoutMs": "Standard API request timeout (ms)",
+    "chatTimeoutMs": "Total chat answer timeout (ms)",
+    "streamIdleTimeoutMs": "Stream idle timeout (ms)"
+  }
+}
