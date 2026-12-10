@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createImageHandler, mediaKey, openImage, prepareResult, prepareSearchResult, sealImage } from '../host.js';
+import { createImageHandler, mediaKey, openImage, prepareResult, prepareSearchResult, registerShortImageUrls, sealImage } from '../host.js';
 
 function credentialStore() {
   const records = new Map();
@@ -122,4 +122,13 @@ test('serves only authenticated browser image requests with a valid image token'
   assert.equal(image.headers.get('content-type'), 'image/png');
   assert.equal(image.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()), Uint8Array.of(1, 2, 3));
+
+  // Short image ID alias resolves to the exact same authenticated image.
+  const token = new URL(url).searchParams.get('token');
+  const aliasList = [{ path: `api/weknora-visual/image?token=${token}`, alt: 'Chart' }];
+  await registerShortImageUrls(credentials, aliasList);
+  assert.match(aliasList[0].shortUrl, /^\/api\/weknora-visual\/image\?id=[a-f0-9]{8}$/);
+  const shortRes = await handler(new Request(`http://localhost${aliasList[0].shortUrl}`, { headers: { cookie: 'owner' } }));
+  assert.equal(shortRes.status, 200);
+  assert.equal(shortRes.headers.get('content-type'), 'image/png');
 });

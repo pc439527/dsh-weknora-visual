@@ -6,6 +6,9 @@ export const TEST_ROUTE = '/api/weknora-visual/test';
 export const WORKBENCH_ROUTE = '/api/weknora-visual/workbench';
 export const MODE_ROUTE = '/api/weknora-visual/mode';
 const MEDIA_CREDENTIAL = 'weknora-visual/image-tokens';
+const ALIAS_CREDENTIAL = 'weknora-visual/image-aliases';
+const MAX_IMAGE_ALIASES = 300;
+const SHORT_ID_RE = /^[a-f0-9]{8,16}$/;
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
 const MAX_TOKEN_CHARS = 6_000;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -253,12 +256,77 @@ function admitBrowser(connection, request) {
   return null;
 }
 
+const memoryImageAliases = new Map();
+
+export async function registerShortImageUrls(credentials, images) {
+  const list = Array.isArray(images) ? images : [];
+  const entries = [];
+  for (const img of list) {
+    if (!img?.path) continue;
+    const match = /\btoken=([A-Za-z0-9_-]{1,6000})$/.exec(img.path);
+    if (!match) continue;
+    const token = match[1];
+    let shortId;
+    for (const [k, v] of memoryImageAliases) {
+      if (v === token) { shortId = k; break; }
+    }
+    if (!shortId) {
+      shortId = randomBytes(4).toString('hex');
+      memoryImageAliases.set(shortId, token);
+      entries.push([shortId, token]);
+    }
+    img.shortUrl = `${IMAGE_ROUTE}?id=${shortId}`;
+  }
+  if (entries.length > 0 && credentials?.modifyRecord) {
+    try {
+      await credentials.modifyRecord(ALIAS_CREDENTIAL, current => {
+        const prev = current?.kind === 'grant' && current.payload && typeof current.payload === 'object'
+          ? { ...current.payload }
+          : {};
+        for (const [k, v] of entries) prev[k] = v;
+        const keys = Object.keys(prev);
+        if (keys.length > MAX_IMAGE_ALIASES) {
+          for (const drop of keys.slice(0, keys.length - MAX_IMAGE_ALIASES)) delete prev[drop];
+        }
+        return { kind: 'grant', payload: prev };
+      });
+    } catch {
+      // keep in-memory alias even if persistence fails
+    }
+  }
+  return list;
+}
+
+async function resolveShortImageToken(credentials, shortId) {
+  if (!SHORT_ID_RE.test(shortId)) return undefined;
+  if (memoryImageAliases.has(shortId)) return memoryImageAliases.get(shortId);
+  if (!credentials?.readRecord) return undefined;
+  try {
+    const record = await credentials.readRecord(ALIAS_CREDENTIAL);
+    const map = record?.kind === 'grant' && record.payload && typeof record.payload === 'object'
+      ? record.payload
+      : null;
+    if (map && typeof map[shortId] === 'string') {
+      memoryImageAliases.set(shortId, map[shortId]);
+      return map[shortId];
+    }
+  } catch {
+    // ignore
+  }
+  return undefined;
+}
+
 export function createImageHandler({ connection, credentials, scope, getScope, makeClient }) {
   const fail = status => new Response(null, { status, headers: PRIVATE_HEADERS });
   return async request => {
     const rejected = admitBrowser(connection, request);
     if (rejected) return fail(rejected);
-    const token = new URL(request.url).searchParams.get('token');
+    const params = new URL(request.url).searchParams;
+    let token = params.get('token');
+    if (!token) {
+      const shortId = params.get('id');
+      if (shortId) token = await resolveShortImageToken(credentials, shortId);
+    }
     if (!token || token.length > MAX_TOKEN_CHARS) return fail(404);
     try {
       const activeScope = typeof getScope === 'function' ? await getScope() : scope;

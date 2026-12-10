@@ -12,6 +12,7 @@ import {
   MODE_ROUTE,
   prepareResult,
   prepareSearchResult,
+  registerShortImageUrls,
   saveSettings,
   SETTINGS_ROUTE,
   TEST_ROUTE,
@@ -46,6 +47,7 @@ const TOOL_IMAGE_ITEM = {
     source: { type: 'string' },
     alt: { type: 'string' },
     path: { type: 'string' },
+    shortUrl: { type: 'string' },
     title: { type: 'string' },
   },
   required: ['source', 'alt', 'path'],
@@ -936,9 +938,13 @@ export function apply(ctx, config) {
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
             return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${item.excerpt}`;
           });
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.path) : [];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortUrl || img?.path) : [];
           const imageNote = imgs.length > 0
-            ? `\n\n[已向用户对话界面直接展示 ${imgs.length} 张知识库原图：${imgs.map((img, i) => `图${i + 1}${img.alt ? `(${img.alt})` : img.title ? `(${img.title})` : ''}`).join('、')}。回答时请直接结合这些已展示的原图做说明，不要说原图无法取出。]`
+            ? `\n\n[知识库原图（请在正文对应段落中直接使用以下 Markdown 图片语法嵌入展示，实现图文并茂，切勿改动 URL）：]\n${imgs.map((img, i) => {
+              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\[\]\r\n]/g, ' ').trim().slice(0, 60);
+              const url = img.shortUrl || `/${img.path}`;
+              return `- ![${label}](${url})`;
+            }).join('\n')}`
             : '';
           return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${imageNote}` }];
         },
@@ -977,6 +983,7 @@ export function apply(ctx, config) {
               });
             }
           }
+          await registerShortImageUrls(ctx.credentials, images);
           return {
             query: result.query,
             results: result.results.map(item => ({
@@ -1037,9 +1044,13 @@ export function apply(ctx, config) {
           const sources = value.sources.length ? `\n\nSources:\n${value.sources.map(title => `- ${title}`).join('\n')}` : '';
           const state = value.noMatch ? 'WeKnora returned no matching source.\n' : '';
           const truncated = value.truncated ? '\n\nWeKnora returned a shortened answer.' : '';
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.path) : [];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortUrl || img?.path) : [];
           const imageNote = imgs.length > 0
-            ? `\n\n[已向用户对话界面直接展示 ${imgs.length} 张知识库原图。]`
+            ? `\n\n[知识库原图（请在正文对应段落中直接使用以下 Markdown 图片语法嵌入展示，实现图文并茂，切勿改动 URL）：]\n${imgs.map((img, i) => {
+              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\[\]\r\n]/g, ' ').trim().slice(0, 60);
+              const url = img.shortUrl || `/${img.path}`;
+              return `- ![${label}](${url})`;
+            }).join('\n')}`
             : '';
           return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${imageNote}` }];
         },
@@ -1076,6 +1087,7 @@ export function apply(ctx, config) {
               ...(img.title ? { title: img.title } : {}),
             });
           }
+          await registerShortImageUrls(ctx.credentials, images);
           return {
             answer: result.answer,
             sources: result.references.map(reference => reference.title),
