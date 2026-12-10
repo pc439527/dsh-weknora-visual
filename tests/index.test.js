@@ -75,7 +75,12 @@ test('registers unique command definitionIds, all routes/tools, and persists set
       fetch: { register(route) { registeredRoutes.set(route.path, route); } },
     },
     commands: { register(cmd) { registeredCommands.set(cmd.name, cmd); } },
-    tools: { register(tool) { registeredTools.set(tool.name, tool); } },
+    tools: {
+      register(tool) {
+        registeredTools.set(tool.name, tool);
+        return () => { registeredTools.delete(tool.name); };
+      },
+    },
   };
 
   const parsedConfig = Config({ baseUrl: '', apiKey: '' });
@@ -98,6 +103,23 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   // Every registered command has a unique definitionId.
   const defIds = new Set([...registeredCommands.values()].map(cmd => cmd.definitionId));
   assert.equal(defIds.size, 6);
+
+  // Knowledge base mode defaults to OFF: NO WeKnora tools are registered at all.
+  assert.equal(registeredTools.size, 0);
+  const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+  assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
+  const initialMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    headers: { cookie: 'owner' },
+  }))).json();
+  assert.equal(initialMode.enabled, false);
+
+  // Turning ON the WeKnora toggle dynamically registers all 7 tools.
+  const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    method: 'POST',
+    headers: { cookie: 'owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  }))).json();
+  assert.equal(toggledMode.enabled, true);
   assert.deepEqual([...registeredTools.keys()].sort(), [
     'weknora_ask',
     'weknora_import_url',
@@ -107,22 +129,6 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     'weknora_save_note',
     'weknora_search',
   ]);
-
-  // Knowledge base mode defaults to OFF: read tools return empty without hitting WeKnora.
-  const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
-  assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
-  const initialMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
-    headers: { cookie: 'owner' },
-  }))).json();
-  assert.equal(initialMode.enabled, false);
-  const gatedSearch = await registeredTools.get('weknora_search').execute({ query: 'sap' }, {});
-  assert.deepEqual(gatedSearch, { query: 'sap', results: [] });
-  const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
-    method: 'POST',
-    headers: { cookie: 'owner', 'content-type': 'application/json' },
-    body: JSON.stringify({ enabled: true }),
-  }))).json();
-  assert.equal(toggledMode.enabled, true);
 
   // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
   const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
@@ -136,6 +142,15 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     registeredTools.get('weknora_import_url').execute({ url: 'https://example.com' }, {}),
     /只读保护/,
   );
+
+  // Turning OFF the toggle immediately unregisters all WeKnora tools again.
+  const offMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    method: 'POST',
+    headers: { cookie: 'owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: false }),
+  }))).json();
+  assert.equal(offMode.enabled, false);
+  assert.equal(registeredTools.size, 0);
 
   // Settings route requires browser auth, persists updates (including Phase 1/2 flags), and never leaks raw apiKey.
   const settingsFetch = registeredRoutes.get('/api/weknora-visual/settings').fetch;
