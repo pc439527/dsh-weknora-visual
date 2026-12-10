@@ -762,12 +762,13 @@ export function createWeknoraClient({
     };
   }
 
-  async function listDocuments(kbTarget, signal, { keyword = '', page = 1, pageSize = 20 } = {}) {
+  async function listDocuments(kbTarget, signal, { keyword = '', tagId = '', page = 1, pageSize = 20 } = {}) {
     const kb = await resolveSingleKb(signal, kbTarget);
     const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
     const safePageSize = Number.isInteger(pageSize) && pageSize >= 1 ? Math.min(pageSize, 100) : 20;
     const params = new URLSearchParams({ page: String(safePage), page_size: String(safePageSize) });
     if (typeof keyword === 'string' && keyword.trim()) params.set('keyword', keyword.trim());
+    if (typeof tagId === 'string' && tagId.trim()) params.set('tag_id', tagId.trim());
     const data = await json(`/knowledge-bases/${kb.id}/knowledge?${params}`, {}, signal);
     const rows = extractListRows(data, ['items', 'knowledge', 'list', 'data']) ?? [];
     const total = typeof data?.total === 'number' ? data.total : rows.length;
@@ -777,10 +778,13 @@ export function createWeknoraClient({
         id: typeof row.id === 'string' ? row.id : '',
         title: [row.title, row.file_name, row.filename, row.name].find((v) => typeof v === 'string' && v.trim())?.trim() ?? '',
         fileName: typeof row.file_name === 'string' ? row.file_name : (typeof row.filename === 'string' ? row.filename : ''),
+        fileType: typeof row.file_type === 'string' ? row.file_type : '',
+        fileSize: typeof row.file_size === 'number' ? row.file_size : undefined,
         type: typeof row.type === 'string' ? row.type : '',
         parseStatus: typeof row.parse_status === 'string' ? row.parse_status : (typeof row.status === 'string' ? row.status : ''),
         enableStatus: typeof row.enable_status === 'string' ? row.enable_status : '',
         chunkCount: typeof row.chunk_count === 'number' ? row.chunk_count : undefined,
+        tagId: typeof row.tag_id === 'string' ? row.tag_id : '',
         source: typeof row.source === 'string' ? row.source : '',
         createdAt: typeof row.created_at === 'string' ? row.created_at : '',
         updatedAt: typeof row.updated_at === 'string' ? row.updated_at : '',
@@ -792,6 +796,120 @@ export function createWeknoraClient({
       page: safePage,
       pageSize: safePageSize,
     };
+  }
+
+  async function createKnowledgeBase({ name, description = '', type = 'document' } = {}, signal) {
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a knowledge base name.');
+    }
+    const body = {
+      name: name.trim(),
+      ...(typeof description === 'string' && description.trim() ? { description: description.trim() } : {}),
+      type: type === 'faq' ? 'faq' : 'document',
+    };
+    const data = await json('/knowledge-bases', { method: 'POST', body }, signal);
+    kbCache = null;
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      name: typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : name.trim(),
+      description: typeof data?.description === 'string' ? data.description : description.trim(),
+      type: typeof data?.type === 'string' ? data.type : body.type,
+    };
+  }
+
+  async function createTag(kbTarget, name, signal) {
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a tag name.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const data = await json(`/knowledge-bases/${kb.id}/tags`, { method: 'POST', body: { name: name.trim() } }, signal);
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      name: typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : name.trim(),
+      knowledgeBaseId: kb.id,
+    };
+  }
+
+  async function uploadFileKnowledge(kbTarget, { fileName, mimeType = 'application/octet-stream', bytes, tagIds } = {}, signal) {
+    if (typeof fileName !== 'string' || !fileName.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Select a file to upload.');
+    }
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
+      throw new WeknoraError('INVALID_QUERY', 'File content is empty.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const resolvedTagIds = await resolveTagIds([kb.id], tagIds, signal);
+    const safeName = fileName.trim().replace(/^.*[\\/]/, '') || 'upload.bin';
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: mimeType || 'application/octet-stream' }), safeName);
+    if (resolvedTagIds?.length) {
+      form.append('tag_id', resolvedTagIds[0]);
+    }
+    const uploadTimeoutMs = Math.max(requestTimeoutMs, 60_000);
+    const data = await withDeadline(signal, uploadTimeoutMs, async (deadline) => {
+      const headers = { Accept: 'application/json', 'X-API-Key': key };
+      if (tenant) headers['X-Tenant-ID'] = tenant;
+      let response;
+      try {
+        response = await fetchImpl(`${api}/knowledge-bases/${kb.id}/knowledge/file`, {
+          method: 'POST',
+          headers,
+          body: form,
+          signal: deadline,
+          redirect: 'manual',
+          credentials: 'omit',
+        });
+      } catch {
+        throw new WeknoraError('NETWORK_ERROR', 'Could not connect to WeKnora.');
+      }
+      if (!response.ok || response.redirected) {
+        let detail;
+        try {
+          const text = await response.text().catch(() => '');
+          const parsed = JSON.parse(text);
+          detail = sanitizeDetail(parsed?.error?.message ?? parsed?.message ?? parsed?.error, key);
+        } catch {
+          detail = undefined;
+        }
+        const status = Number.isInteger(response.status) && response.status >= 100 && response.status < 600
+          ? response.status : undefined;
+        throw new WeknoraError(
+          'HTTP_ERROR',
+          status ? `WeKnora returned HTTP ${status}.` : 'WeKnora rejected the file upload.',
+          status,
+          detail,
+        );
+      }
+      const resBytes = await collectBytes(response, MAX_JSON_BYTES, invalidResponse, deadline);
+      let parsed;
+      try {
+        parsed = JSON.parse(resBytes.toString('utf8'));
+      } catch {
+        throw invalidResponse();
+      }
+      if (parsed?.success !== true || !Object.hasOwn(parsed, 'data')) throw invalidResponse();
+      return parsed.data;
+    });
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      title: typeof data?.title === 'string' && data.title.trim() ? data.title.trim() : safeName,
+      fileName: typeof data?.file_name === 'string' ? data.file_name : safeName,
+      parseStatus: typeof data?.parse_status === 'string' ? data.parse_status : (typeof data?.status === 'string' ? data.status : 'processing'),
+      type: 'file',
+      knowledgeBase: { id: kb.id, name: kb.name },
+      ...(resolvedTagIds ? { tagIds: resolvedTagIds } : {}),
+    };
+  }
+
+  async function deleteKnowledge(knowledgeId, signal) {
+    if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid document ID.');
+    }
+    const id = knowledgeId.trim();
+    await withDeadline(signal, requestTimeoutMs, async (deadline) => {
+      await request(`${api}/knowledge/${id}`, { method: 'DELETE', signal: deadline });
+    });
+    return { deleted: true, id };
   }
 
   async function listChunks(knowledgeId, signal, { page = 1, pageSize = 20 } = {}) {
@@ -957,14 +1075,18 @@ export function createWeknoraClient({
 
   return {
     listKnowledgeBases,
+    createKnowledgeBase,
     listAgents,
     listTags,
+    createTag,
     ask,
     search,
     listDocuments,
     listChunks,
     saveManualKnowledge,
     importUrlKnowledge,
+    uploadFileKnowledge,
+    deleteKnowledge,
     getCapabilities,
     listFaq,
     checkConnection,

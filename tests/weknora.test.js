@@ -451,3 +451,50 @@ test('gracefully returns null when /system/capabilities returns 404', async () =
   const { client } = stub();
   assert.equal(await client.getCapabilities(), null);
 });
+
+test('supports creating KBs, uploading files via multipart/form-data, creating tags, and deleting documents', async () => {
+  const calls = [];
+  const client = createWeknoraClient(config, async (uri, init) => {
+    const url = new URL(uri);
+    calls.push({ url, ...init });
+    if (url.pathname === '/deploy/api/v1/knowledge-bases' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      return envelope({ id: 'kb-new', name: body.name, description: body.description, type: body.type });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases') return envelope(rows);
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/tags' && init.method === 'POST') {
+      const body = JSON.parse(init.body);
+      return envelope({ id: 'tag-new', name: body.name });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/knowledge/file' && init.method === 'POST') {
+      assert.ok(init.body instanceof FormData);
+      const uploaded = init.body.get('file');
+      assert.equal(uploaded.name, 'manual.pdf');
+      return envelope({ id: 'doc-file-1', title: 'manual.pdf', file_name: 'manual.pdf', parse_status: 'processing' });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge/doc-file-1' && init.method === 'DELETE') {
+      return envelope({ deleted: true });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const kb = await client.createKnowledgeBase({ name: 'Ops Docs', description: 'SOPs', type: 'document' });
+  assert.equal(kb.id, 'kb-new');
+  assert.equal(kb.name, 'Ops Docs');
+
+  const tag = await client.createTag('kb-one', '网络');
+  assert.equal(tag.id, 'tag-new');
+
+  const uploaded = await client.uploadFileKnowledge('kb-one', {
+    fileName: 'manual.pdf',
+    mimeType: 'application/pdf',
+    bytes: new Uint8Array([37, 80, 68, 70]),
+  });
+  assert.equal(uploaded.id, 'doc-file-1');
+  assert.equal(uploaded.type, 'file');
+
+  const del = await client.deleteKnowledge('doc-file-1');
+  assert.deepEqual(del, { deleted: true, id: 'doc-file-1' });
+  assert.ok(calls.some(c => c.url.pathname.endsWith('/knowledge/file')));
+  assert.ok(calls.some(c => c.method === 'DELETE' && c.url.pathname.endsWith('/knowledge/doc-file-1')));
+});

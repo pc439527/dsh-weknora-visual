@@ -91,7 +91,10 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     '/api/weknora-visual/mode',
     '/api/weknora-visual/settings',
     '/api/weknora-visual/test',
+    '/api/weknora-visual/workbench',
   ]);
+  const workbenchFetch = registeredRoutes.get('/api/weknora-visual/workbench').fetch;
+  assert.equal((await workbenchFetch(new Request('http://localhost/api/weknora-visual/workbench?action=kbs'))).status, 401);
   assert.deepEqual([...registeredCommands.keys()].sort(), [
     'weknora',
     'weknora-docs',

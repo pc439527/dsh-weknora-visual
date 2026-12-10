@@ -5,6 +5,7 @@ import {
   createModeHandler,
   createSettingsHandler,
   createTestHandler,
+  createWorkbenchHandler,
   IMAGE_ROUTE,
   loadSavedSettings,
   maskSecret,
@@ -14,6 +15,7 @@ import {
   saveSettings,
   SETTINGS_ROUTE,
   TEST_ROUTE,
+  WORKBENCH_ROUTE,
 } from './host.js';
 import { createWeknoraClient, normalizeBaseUrl, WeknoraError } from './weknora.js';
 
@@ -486,7 +488,7 @@ export function apply(ctx, config) {
     return prepareSearchResult(result, ctx.credentials, await computeScope());
   };
 
-  const listDocsOrFaq = async (kbTarget, signal, { keyword = '', page = 1, pageSize = 20 } = {}) => {
+  const listDocsOrFaq = async (kbTarget, signal, { keyword = '', tagId = '', page = 1, pageSize = 20 } = {}) => {
     const client = await makeClient();
     const allKbs = await client.listKnowledgeBases(signal);
     const effective = await getEffectiveConfig();
@@ -517,7 +519,7 @@ export function apply(ctx, config) {
         if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
       }
     }
-    const docs = await client.listDocuments(kbTarget, signal, { keyword, page, pageSize });
+    const docs = await client.listDocuments(kbTarget, signal, { keyword, tagId, page, pageSize });
     return { ...docs, isFaq: false };
   };
 
@@ -548,6 +550,107 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: createTestHandler({ connection: ctx.connection, testConnection }),
   }), 'WeKnora test route');
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: WORKBENCH_ROUTE,
+    methods: ['GET', 'POST', 'DELETE'],
+    requestBody: 'buffered',
+    fetch: createWorkbenchHandler({
+      connection: ctx.connection,
+      handlers: {
+        async get(action, params, signal) {
+          const client = await makeClient();
+          if (action === 'kbs') {
+            const effective = await getEffectiveConfig();
+            const rows = await client.listKnowledgeBases(signal, { force: true });
+            const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
+            return { knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)) };
+          }
+          if (action === 'docs') {
+            const kbId = params.get('kbId') || '';
+            const keyword = params.get('keyword') || '';
+            const tagId = params.get('tagId') || '';
+            const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
+            const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') || '50', 10) || 50));
+            const res = await listDocsOrFaq(kbId, signal, { keyword, tagId, page, pageSize });
+            let tags = [];
+            try {
+              tags = await client.listTags(res.knowledgeBase.id, signal);
+            } catch {
+              tags = [];
+            }
+            return { ...res, tags };
+          }
+          if (action === 'chunks') {
+            const knowledgeId = params.get('knowledgeId') || '';
+            const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
+            const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') || '30', 10) || 30));
+            return client.listChunks(knowledgeId, signal, { page, pageSize });
+          }
+          throw new Error('Unknown workbench action.');
+        },
+        async post(action, body, signal) {
+          const client = await makeClient();
+          if (action === 'create-kb') {
+            const kb = await client.createKnowledgeBase({
+              name: body.name,
+              description: body.description,
+              type: body.type,
+            }, signal);
+            return { knowledgeBase: kb };
+          }
+          if (action === 'save-manual') {
+            const doc = await client.saveManualKnowledge(body.kbId, {
+              title: body.title,
+              content: body.content,
+              tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
+            }, signal);
+            return { document: doc };
+          }
+          if (action === 'import-url') {
+            const doc = await client.importUrlKnowledge(body.kbId, {
+              url: body.url,
+              title: body.title,
+              tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
+            }, signal);
+            return { document: doc };
+          }
+          if (action === 'create-tag') {
+            const tag = await client.createTag(body.kbId, body.name, signal);
+            return { tag };
+          }
+          if (action === 'delete-doc') {
+            return client.deleteKnowledge(body.knowledgeId, signal);
+          }
+          throw new Error('Unknown workbench action.');
+        },
+        async upload(form, signal) {
+          const client = await makeClient();
+          const kbId = String(form.get('kbId') || '').trim();
+          const file = form.get('file');
+          const rawTagId = String(form.get('tagId') || '').trim();
+          if (!file || typeof file.arrayBuffer !== 'function') {
+            throw new Error('Missing uploaded file.');
+          }
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const doc = await client.uploadFileKnowledge(kbId, {
+            fileName: file.name || 'upload.bin',
+            mimeType: file.type || 'application/octet-stream',
+            bytes,
+            tagIds: rawTagId ? [rawTagId] : undefined,
+          }, signal);
+          return { document: doc };
+        },
+        async del(action, params, signal) {
+          const client = await makeClient();
+          if (action === 'doc') {
+            return client.deleteKnowledge(params.get('knowledgeId') || '', signal);
+          }
+          throw new Error('Unknown workbench delete action.');
+        },
+      },
+    }),
+  }), 'WeKnora workbench route');
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: MODE_ROUTE,

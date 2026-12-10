@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 export const IMAGE_ROUTE = '/api/weknora-visual/image';
 export const SETTINGS_ROUTE = '/api/weknora-visual/settings';
 export const TEST_ROUTE = '/api/weknora-visual/test';
+export const WORKBENCH_ROUTE = '/api/weknora-visual/workbench';
 export const MODE_ROUTE = '/api/weknora-visual/mode';
 const MEDIA_CREDENTIAL = 'weknora-visual/image-tokens';
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
@@ -351,6 +352,47 @@ export function createTestHandler({ connection, testConnection }) {
       return jsonRes(result, 200);
     } catch (error) {
       return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Connection test failed' }, 200);
+    }
+  };
+}
+
+export function createWorkbenchHandler({ connection, handlers }) {
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+  return async request => {
+    const rejected = admitBrowser(connection, request);
+    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    try {
+      const url = new URL(request.url);
+      const action = url.searchParams.get('action') || '';
+      if (request.method === 'GET') {
+        const result = await handlers.get(action, url.searchParams, request.signal);
+        return jsonRes({ ok: true, ...result }, 200);
+      }
+      if (request.method === 'DELETE') {
+        const result = await handlers.del(action, url.searchParams, request.signal);
+        return jsonRes({ ok: true, ...result }, 200);
+      }
+      if (request.method === 'POST') {
+        const contentType = request.headers.get('content-type') || '';
+        if (contentType.toLowerCase().includes('multipart/form-data')) {
+          const form = await request.formData();
+          const result = await handlers.upload(form, request.signal);
+          return jsonRes({ ok: true, ...result }, 200);
+        }
+        let body = {};
+        try {
+          const parsed = await request.json();
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed;
+        } catch {
+          return jsonRes({ ok: false, error: 'Invalid JSON body' }, 400);
+        }
+        const postAction = typeof body.action === 'string' && body.action ? body.action : action;
+        const result = await handlers.post(postAction, body, request.signal);
+        return jsonRes({ ok: true, ...result }, 200);
+      }
+      return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
+    } catch (error) {
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Workbench request failed' }, 200);
     }
   };
 }
