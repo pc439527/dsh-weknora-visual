@@ -1017,6 +1017,154 @@ export function createWeknoraClient({
     };
   }
 
+  async function wikiJson(kbId, subPath, options, signal) {
+    try {
+      return await json(`/knowledgebase/${kbId}/wiki${subPath}`, options, signal);
+    } catch (error) {
+      if (error instanceof WeknoraError && error.status === 404) {
+        return json(`/knowledge-bases/${kbId}/wiki${subPath}`, options, signal);
+      }
+      throw error;
+    }
+  }
+
+  function normalizeWikiPage(row) {
+    if (!row || typeof row !== 'object') return null;
+    const slug = typeof row.slug === 'string' ? row.slug.trim() : (typeof row.id === 'string' ? row.id.trim() : '');
+    const title = [row.title, row.name, slug].find((v) => typeof v === 'string' && v.trim())?.trim() ?? '';
+    const outLinks = Array.isArray(row.out_links ?? row.outLinks)
+      ? (row.out_links ?? row.outLinks).map(v => typeof v === 'string' ? v : (v?.slug ?? v?.target ?? '')).filter(Boolean)
+      : [];
+    const inLinks = Array.isArray(row.in_links ?? row.inLinks)
+      ? (row.in_links ?? row.inLinks).map(v => typeof v === 'string' ? v : (v?.slug ?? v?.source ?? '')).filter(Boolean)
+      : [];
+    return {
+      slug,
+      title,
+      pageType: typeof row.page_type === 'string' ? row.page_type : (typeof row.type === 'string' ? row.type : ''),
+      folderId: typeof row.folder_id === 'string' ? row.folder_id : '',
+      folderName: typeof row.folder_name === 'string' ? row.folder_name : (typeof row.category === 'string' ? row.category : ''),
+      summary: typeof row.summary === 'string' ? row.summary : '',
+      content: typeof row.content === 'string' ? row.content : (typeof row.markdown === 'string' ? row.markdown : ''),
+      updatedAt: typeof row.updated_at === 'string' ? row.updated_at : (typeof row.created_at === 'string' ? row.created_at : ''),
+      linkCount: typeof row.link_count === 'number' ? row.link_count : (outLinks.length + inLinks.length),
+      outLinks,
+      inLinks,
+    };
+  }
+
+  async function listWikiPages(kbTarget, signal, { keyword = '', pageType = '' } = {}) {
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const params = new URLSearchParams();
+    if (typeof keyword === 'string' && keyword.trim()) params.set('keyword', keyword.trim());
+    if (typeof pageType === 'string' && pageType.trim()) params.set('page_type', pageType.trim());
+    const qs = params.toString() ? `?${params}` : '';
+    const [pagesResult, foldersResult] = await Promise.allSettled([
+      wikiJson(kb.id, `/pages${qs}`, {}, signal),
+      wikiJson(kb.id, '/folders', {}, signal),
+    ]);
+    if (pagesResult.status === 'rejected') throw pagesResult.reason;
+    const rawPages = extractListRows(pagesResult.value, ['pages', 'items', 'list', 'data']) ?? [];
+    const pages = rawPages.map(normalizeWikiPage).filter(Boolean);
+    const rawFolders = foldersResult.status === 'fulfilled'
+      ? (extractListRows(foldersResult.value, ['folders', 'items', 'list', 'data']) ?? [])
+      : [];
+    const folders = rawFolders
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => ({
+        id: typeof row.id === 'string' ? row.id : (typeof row.name === 'string' ? row.name : ''),
+        name: typeof row.name === 'string' && row.name.trim() ? row.name.trim() : (row.title || row.id || ''),
+        parentId: typeof row.parent_id === 'string' ? row.parent_id : '',
+        pageCount: typeof row.page_count === 'number' ? row.page_count : undefined,
+      }));
+    return {
+      knowledgeBase: { id: kb.id, name: kb.name, type: kb.type },
+      pages,
+      folders,
+    };
+  }
+
+  async function getWikiIndex(kbTarget, signal) {
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const data = await wikiJson(kb.id, '/index', {}, signal);
+    if (typeof data === 'string') {
+      return { knowledgeBase: { id: kb.id, name: kb.name }, page: { slug: 'index', title: 'Wiki Index', pageType: 'index', content: data, outLinks: [], inLinks: [] } };
+    }
+    const page = normalizeWikiPage(data?.page ?? data) ?? { slug: 'index', title: 'Wiki Index', pageType: 'index', content: '', outLinks: [], inLinks: [] };
+    if (!page.slug) page.slug = 'index';
+    if (!page.title) page.title = 'Wiki Index';
+    return { knowledgeBase: { id: kb.id, name: kb.name }, page };
+  }
+
+  async function getWikiPage(kbTarget, slug, signal) {
+    if (typeof slug !== 'string' || !slug.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid Wiki page slug.');
+    }
+    const segments = slug.trim().replace(/^\/+/, '').split('/').filter(Boolean);
+    if (!segments.length || segments.some((seg) => seg === '.' || seg === '..')) {
+      throw new WeknoraError('INVALID_QUERY', 'Invalid Wiki page slug.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const encoded = segments.map(encodeURIComponent).join('/');
+    const data = await wikiJson(kb.id, `/pages/${encoded}`, {}, signal);
+    const page = normalizeWikiPage(data?.page ?? data);
+    if (!page) throw invalidResponse();
+    if (!page.slug) page.slug = segments.join('/');
+    return { knowledgeBase: { id: kb.id, name: kb.name }, page };
+  }
+
+  function normalizeGraphPayload(data) {
+    const rawNodes = extractListRows(data?.nodes ?? data?.entities, ['nodes', 'entities', 'items', 'data']) ?? (Array.isArray(data?.nodes) ? data.nodes : []);
+    const rawEdges = extractListRows(data?.edges ?? data?.links ?? data?.relations ?? data?.relationships, ['edges', 'links', 'relations', 'relationships', 'items'])
+      ?? (Array.isArray(data?.edges) ? data.edges : (Array.isArray(data?.links) ? data.links : []));
+    const nodes = rawNodes
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => {
+        const id = String(row.id ?? row.slug ?? row.name ?? row.title ?? '').trim();
+        const slug = typeof row.slug === 'string' ? row.slug.trim() : id;
+        const title = [row.title, row.label, row.name, slug, id].find((v) => typeof v === 'string' && v.trim())?.trim() ?? id;
+        return {
+          id,
+          slug,
+          title,
+          pageType: typeof row.page_type === 'string' ? row.page_type : (typeof row.type === 'string' ? row.type : (typeof row.entity_type === 'string' ? row.entity_type : '')),
+          group: typeof row.folder_name === 'string' ? row.folder_name : (typeof row.category === 'string' ? row.category : (typeof row.group === 'string' ? row.group : '')),
+          linkCount: typeof row.link_count === 'number' ? row.link_count : (typeof row.degree === 'number' ? row.degree : 0),
+        };
+      })
+      .filter((n) => n.id);
+    const nodeIds = new Set(nodes.map((n) => n.id));
+    const edges = rawEdges
+      .filter((row) => row && typeof row === 'object')
+      .map((row) => ({
+        source: String(row.source ?? row.from ?? row.source_id ?? row.from_slug ?? '').trim(),
+        target: String(row.target ?? row.to ?? row.target_id ?? row.to_slug ?? '').trim(),
+        label: typeof row.label === 'string' ? row.label : (typeof row.relation === 'string' ? row.relation : (typeof row.type === 'string' ? row.type : '')),
+      }))
+      .filter((e) => e.source && e.target && e.source !== e.target && nodeIds.has(e.source) && nodeIds.has(e.target));
+    return { nodes, edges };
+  }
+
+  async function getWikiGraph(kbTarget, signal) {
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const data = await wikiJson(kb.id, '/graph', {}, signal);
+    const { nodes, edges } = normalizeGraphPayload(data ?? {});
+    return { knowledgeBase: { id: kb.id, name: kb.name }, nodes, edges };
+  }
+
+  async function searchGraph(kbTarget, query, signal) {
+    if (typeof query !== 'string' || !query.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter an entity name to search the knowledge graph.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const data = await json(`/knowledge-bases/${kb.id}/graph-search`, {
+      method: 'POST',
+      body: { query: query.trim() },
+    }, signal);
+    const { nodes, edges } = normalizeGraphPayload(data ?? {});
+    return { knowledgeBase: { id: kb.id, name: kb.name }, query: query.trim(), nodes, edges };
+  }
+
   async function getCapabilities(signal) {
     try {
       const data = await json('/system/capabilities', {}, signal);
@@ -1123,6 +1271,11 @@ export function createWeknoraClient({
     importUrlKnowledge,
     uploadFileKnowledge,
     deleteKnowledge,
+    listWikiPages,
+    getWikiIndex,
+    getWikiPage,
+    getWikiGraph,
+    searchGraph,
     getCapabilities,
     listFaq,
     checkConnection,

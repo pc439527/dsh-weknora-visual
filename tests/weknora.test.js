@@ -498,3 +498,61 @@ test('supports creating KBs, uploading files via multipart/form-data, creating t
   assert.ok(calls.some(c => c.url.pathname.endsWith('/knowledge/file')));
   assert.ok(calls.some(c => c.method === 'DELETE' && c.url.pathname.endsWith('/knowledge/doc-file-1')));
 });
+
+test('supports Wiki pages, index, detail, Wiki graph, and entity graph-search with path fallback', async () => {
+  const client = createWeknoraClient(config, async (uri, init) => {
+    const url = new URL(uri);
+    if (url.pathname === '/deploy/api/v1/knowledge-bases') return envelope(rows);
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/pages') {
+      return envelope([
+        { slug: 'entity/sap-ss4', title: 'SAP SS4', page_type: 'entity', folder_name: 'SAP服务', out_links: ['summary/doc1'] },
+        { slug: 'summary/doc1', title: 'Doc 1 Summary', page_type: 'summary' },
+      ]);
+    }
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/folders') {
+      return envelope([{ id: 'f-1', name: 'SAP服务', page_count: 1 }]);
+    }
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/index') {
+      return envelope({ title: 'Wiki Index', content: '# Wiki Index\n\nSee [[entity/sap-ss4|SAP SS4]]' });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/pages/entity/sap-ss4') {
+      return envelope({ slug: 'entity/sap-ss4', title: 'SAP SS4', content: 'Detail content', out_links: ['summary/doc1'] });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/graph') {
+      return envelope({
+        nodes: [
+          { id: 'entity/sap-ss4', slug: 'entity/sap-ss4', title: 'SAP SS4', page_type: 'entity' },
+          { id: 'summary/doc1', slug: 'summary/doc1', title: 'Doc 1 Summary', page_type: 'summary' },
+        ],
+        edges: [{ source: 'entity/sap-ss4', target: 'summary/doc1', label: 'mentions' }],
+      });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/graph-search' && init.method === 'POST') {
+      return envelope({
+        entities: [{ id: 'e1', name: 'HANA', type: 'entity' }, { id: 'e2', name: 'SS4', type: 'entity' }],
+        relations: [{ source: 'e1', target: 'e2', relation: 'hosts' }],
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const listed = await client.listWikiPages('kb-one');
+  assert.equal(listed.pages.length, 2);
+  assert.equal(listed.folders[0].name, 'SAP服务');
+
+  const idx = await client.getWikiIndex('kb-one');
+  assert.equal(idx.page.slug, 'index');
+  assert.match(idx.page.content, /\[\[entity\/sap-ss4\|SAP SS4\]\]/);
+
+  const page = await client.getWikiPage('kb-one', 'entity/sap-ss4');
+  assert.equal(page.page.title, 'SAP SS4');
+  assert.deepEqual(page.page.outLinks, ['summary/doc1']);
+
+  const graph = await client.getWikiGraph('kb-one');
+  assert.equal(graph.nodes.length, 2);
+  assert.equal(graph.edges.length, 1);
+
+  const entityGraph = await client.searchGraph('kb-one', 'HANA');
+  assert.equal(entityGraph.nodes.length, 2);
+  assert.equal(entityGraph.edges[0].label, 'hosts');
+});
