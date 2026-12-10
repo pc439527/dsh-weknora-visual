@@ -1017,15 +1017,48 @@ export function createWeknoraClient({
     };
   }
 
-  async function wikiJson(kbId, subPath, options, signal) {
-    try {
-      return await json(`/knowledgebase/${kbId}/wiki${subPath}`, options, signal);
-    } catch (error) {
-      if (error instanceof WeknoraError && error.status === 404) {
-        return json(`/knowledge-bases/${kbId}/wiki${subPath}`, options, signal);
+  async function jsonFlexible(path, options, signal) {
+    return withDeadline(signal, requestTimeoutMs, async (deadline) => {
+      const response = await request(`${api}${path}`, { ...options, signal: deadline });
+      const contentType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
+      if (contentType && !contentType.includes('json')) {
+        if (response.body) ignoreCancellation(response.body);
+        throw invalidResponse();
       }
-      throw error;
+      const bytes = await collectBytes(response, MAX_JSON_BYTES, invalidResponse, deadline);
+      let value;
+      try {
+        value = JSON.parse(bytes.toString('utf8'));
+      } catch {
+        throw invalidResponse();
+      }
+      if (value?.success === false) {
+        const detail = sanitizeDetail(value?.error?.message ?? value?.message ?? value?.error, key);
+        throw new WeknoraError('HTTP_ERROR', 'WeKnora rejected the request.', undefined, detail);
+      }
+      if (value?.success === true && Object.hasOwn(value, 'data')) return value.data;
+      if (value && typeof value === 'object') return value;
+      throw invalidResponse();
+    });
+  }
+
+  async function wikiJson(kbId, subPath, options, signal) {
+    const candidates = [
+      `/knowledge-bases/${kbId}/wiki${subPath}`,
+      `/knowledgebase/${kbId}/wiki${subPath}`,
+    ];
+    let lastError;
+    for (const candidate of candidates) {
+      try {
+        return await jsonFlexible(candidate, options, signal);
+      } catch (error) {
+        lastError = error;
+        const canRetry = error instanceof WeknoraError
+          && (error.status === 404 || error.status === 405 || error.code === 'INVALID_RESPONSE');
+        if (!canRetry) throw error;
+      }
     }
+    throw lastError ?? invalidResponse();
   }
 
   function normalizeWikiPage(row) {
@@ -1055,10 +1088,10 @@ export function createWeknoraClient({
 
   async function listWikiPages(kbTarget, signal, { keyword = '', pageType = '' } = {}) {
     const kb = await resolveSingleKb(signal, kbTarget);
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ page: '1', page_size: '100' });
     if (typeof keyword === 'string' && keyword.trim()) params.set('keyword', keyword.trim());
     if (typeof pageType === 'string' && pageType.trim()) params.set('page_type', pageType.trim());
-    const qs = params.toString() ? `?${params}` : '';
+    const qs = `?${params}`;
     const [pagesResult, foldersResult] = await Promise.allSettled([
       wikiJson(kb.id, `/pages${qs}`, {}, signal),
       wikiJson(kb.id, '/folders', {}, signal),
@@ -1066,9 +1099,10 @@ export function createWeknoraClient({
     if (pagesResult.status === 'rejected') throw pagesResult.reason;
     const rawPages = extractListRows(pagesResult.value, ['pages', 'items', 'list', 'data']) ?? [];
     const pages = rawPages.map(normalizeWikiPage).filter(Boolean);
+    const embeddedFolders = extractListRows(pagesResult.value, ['folders']) ?? [];
     const rawFolders = foldersResult.status === 'fulfilled'
-      ? (extractListRows(foldersResult.value, ['folders', 'items', 'list', 'data']) ?? [])
-      : [];
+      ? (extractListRows(foldersResult.value, ['folders', 'items', 'list', 'data']) ?? embeddedFolders)
+      : embeddedFolders;
     const folders = rawFolders
       .filter((row) => row && typeof row === 'object')
       .map((row) => ({
@@ -1090,7 +1124,7 @@ export function createWeknoraClient({
     if (typeof data === 'string') {
       return { knowledgeBase: { id: kb.id, name: kb.name }, page: { slug: 'index', title: 'Wiki Index', pageType: 'index', content: data, outLinks: [], inLinks: [] } };
     }
-    const page = normalizeWikiPage(data?.page ?? data) ?? { slug: 'index', title: 'Wiki Index', pageType: 'index', content: '', outLinks: [], inLinks: [] };
+    const page = normalizeWikiPage(data?.page ?? data?.index_page ?? data) ?? { slug: 'index', title: 'Wiki Index', pageType: 'index', content: '', outLinks: [], inLinks: [] };
     if (!page.slug) page.slug = 'index';
     if (!page.title) page.title = 'Wiki Index';
     return { knowledgeBase: { id: kb.id, name: kb.name }, page };
@@ -1157,7 +1191,7 @@ export function createWeknoraClient({
       throw new WeknoraError('INVALID_QUERY', 'Enter an entity name to search the knowledge graph.');
     }
     const kb = await resolveSingleKb(signal, kbTarget);
-    const data = await json(`/knowledge-bases/${kb.id}/graph-search`, {
+    const data = await jsonFlexible(`/knowledge-bases/${kb.id}/graph-search`, {
       method: 'POST',
       body: { query: query.trim() },
     }, signal);

@@ -556,3 +556,23 @@ test('supports Wiki pages, index, detail, Wiki graph, and entity graph-search wi
   assert.equal(entityGraph.nodes.length, 2);
   assert.equal(entityGraph.edges[0].label, 'hosts');
 });
+
+test('falls back across wiki route prefixes on HTML 200 SPA responses and parses unwrapped JSON', async () => {
+  const client = createWeknoraClient(config, async (uri) => {
+    const url = new URL(uri);
+    if (url.pathname === '/deploy/api/v1/knowledge-bases') return envelope(rows);
+    if (url.pathname.startsWith('/deploy/api/v1/knowledge-bases/kb-one/wiki/')) {
+      return new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledgebase/kb-one/wiki/graph') {
+      return Response.json({
+        nodes: [{ id: 'n1', slug: 'n1', title: 'Node One', page_type: 'entity' }],
+        edges: [],
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+  const graph = await client.getWikiGraph('kb-one');
+  assert.equal(graph.nodes.length, 1);
+  assert.equal(graph.nodes[0].title, 'Node One');
+});
