@@ -912,27 +912,62 @@ export function createWeknoraClient({
     return { deleted: true, id };
   }
 
-  async function listChunks(knowledgeId, signal, { page = 1, pageSize = 20 } = {}) {
+  async function listChunks(knowledgeId, signal, { kbId, page = 1, pageSize = 20 } = {}) {
     if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
       throw new WeknoraError('INVALID_QUERY', 'Enter a valid WeKnora knowledge document ID.');
     }
     const id = knowledgeId.trim();
     const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
     const safePageSize = Number.isInteger(pageSize) && pageSize >= 1 ? Math.min(pageSize, 100) : 20;
-    const params = new URLSearchParams({ page: String(safePage), page_size: String(safePageSize) });
+    const params = new URLSearchParams({
+      page: String(safePage),
+      page_size: String(safePageSize),
+      resource_urls: 'handle',
+    });
     const data = await json(`/chunks/${id}?${params}`, {}, signal);
     const rows = extractListRows(data, ['chunks', 'items', 'list', 'data']) ?? [];
     const total = typeof data?.total === 'number' ? data.total : rows.length;
+    const validKb = typeof kbId === 'string' && PATH_ID.test(kbId.trim()) ? kbId.trim() : undefined;
     const chunks = rows
       .filter((row) => row && typeof row === 'object')
-      .map((row, idx) => ({
-        id: typeof row.id === 'string' ? row.id : String(idx),
-        index: typeof row.chunk_index === 'number' ? row.chunk_index : idx,
-        content: typeof row.content === 'string' ? row.content : '',
-        chunkType: typeof row.chunk_type === 'string' ? row.chunk_type : '',
-        isEnabled: row.is_enabled !== false,
-      }));
+      .map((row, idx) => {
+        const content = typeof row.content === 'string' ? row.content : '';
+        const rowKb = typeof row.knowledge_base_id === 'string' && PATH_ID.test(row.knowledge_base_id)
+          ? row.knowledge_base_id
+          : validKb;
+        const images = distinctImages([...markdownImages(content), ...referenceImageRows(row.image_info)]).map((image) => (
+          describeImage(image, undefined, undefined, rowKb)
+        ));
+        return {
+          id: typeof row.id === 'string' ? row.id : String(idx),
+          index: typeof row.chunk_index === 'number' ? row.chunk_index : idx,
+          content,
+          chunkType: typeof row.chunk_type === 'string' ? row.chunk_type : '',
+          isEnabled: row.is_enabled !== false,
+          images,
+        };
+      });
     return { knowledgeId: id, chunks, total, page: safePage, pageSize: safePageSize };
+  }
+
+  async function downloadKnowledgeFile(knowledgeId, signal) {
+    if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid document ID.');
+    }
+    const id = knowledgeId.trim();
+    return withDeadline(signal, Math.max(requestTimeoutMs, 60_000), async (deadline) => {
+      const response = await request(`${api}/knowledge/${id}/download`, {
+        method: 'GET',
+        signal: deadline,
+        accept: '*/*',
+      });
+      const bytes = await collectBytes(response, 50 * 1024 * 1024, () => new WeknoraError('HTTP_ERROR', 'File exceeds 50MB download limit.', 413), deadline);
+      return {
+        bytes,
+        contentType: response.headers.get('content-type') || 'application/octet-stream',
+        contentDisposition: response.headers.get('content-disposition') || '',
+      };
+    });
   }
 
   async function saveManualKnowledge(kbTarget, { title, content, tagIds } = {}, signal) {
@@ -1083,6 +1118,7 @@ export function createWeknoraClient({
     search,
     listDocuments,
     listChunks,
+    downloadKnowledgeFile,
     saveManualKnowledge,
     importUrlKnowledge,
     uploadFileKnowledge,

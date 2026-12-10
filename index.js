@@ -10,6 +10,7 @@ import {
   loadSavedSettings,
   maskSecret,
   MODE_ROUTE,
+  prepareChunksResult,
   prepareResult,
   prepareSearchResult,
   registerShortImageUrls,
@@ -598,11 +599,18 @@ export function apply(ctx, config) {
           }
           if (action === 'chunks') {
             const knowledgeId = params.get('knowledgeId') || '';
+            const kbId = params.get('kbId') || '';
             const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
             const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') || '30', 10) || 30));
-            return client.listChunks(knowledgeId, signal, { page, pageSize });
+            const raw = await client.listChunks(knowledgeId, signal, { kbId, page, pageSize });
+            return prepareChunksResult(raw, ctx.credentials, await computeScope());
           }
           throw new Error('Unknown workbench action.');
+        },
+        async download(params, signal) {
+          const client = await makeClient();
+          const knowledgeId = params.get('knowledgeId') || '';
+          return client.downloadKnowledgeFile(knowledgeId, signal);
         },
         async post(action, body, signal) {
           const client = await makeClient();

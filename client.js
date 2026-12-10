@@ -59,7 +59,9 @@ window.__ModuleLoader__.load({
         wbDocsCount: 'documents', wbSearchPlaceholder: 'Search document name…', wbAllTags: 'All Tags', wbNewTag: '+ Tag',
         wbColName: 'File Name', wbColTag: 'Tag', wbColStatus: 'Status', wbColActions: 'Actions',
         wbStatusDone: 'Completed', wbStatusProc: 'Processing', wbStatusFail: 'Failed',
-        wbViewChunks: 'Chunks', wbDelete: 'Delete', wbDeleteConfirm: 'Delete this document from WeKnora?',
+        wbViewChunks: 'Preview', wbPreviewFull: 'Full Preview', wbPreviewChunks: 'Chunks', wbDownload: 'Download',
+        wbPrevPage: 'Prev', wbNextPage: 'Next',
+        wbDelete: 'Delete', wbDeleteConfirm: 'Delete this document from WeKnora?',
         wbTabUpload: 'Upload Files', wbTabUrl: 'Import URL', wbTabNote: 'Markdown Note',
         wbDropHint: 'Click to select or drag & drop files here (PDF, DOCX, XLSX, MD, TXT, etc.)',
         wbUploading: 'Uploading…', wbUploadDone: 'Upload completed',
@@ -123,7 +125,9 @@ window.__ModuleLoader__.load({
         wbDocsCount: '个文档', wbSearchPlaceholder: '搜索文档名称…', wbAllTags: '全部标签', wbNewTag: '+ 标签',
         wbColName: '文件名', wbColTag: '标签', wbColStatus: '状态', wbColActions: '操作',
         wbStatusDone: '已完成', wbStatusProc: '解析中', wbStatusFail: '失败',
-        wbViewChunks: '分块', wbDelete: '删除', wbDeleteConfirm: '确认从 WeKnora 删除该文档吗？此操作不可恢复。',
+        wbViewChunks: '预览', wbPreviewFull: '全文预览', wbPreviewChunks: '分块视图', wbDownload: '下载原文件',
+        wbPrevPage: '上一页', wbNextPage: '下一页',
+        wbDelete: '删除', wbDeleteConfirm: '确认从 WeKnora 删除该文档吗？此操作不可恢复。',
         wbTabUpload: '上传文件', wbTabUrl: '网页导入', wbTabNote: '新建笔记',
         wbDropHint: '点击选择或拖拽文件到此处上传（支持 PDF、DOCX、XLSX、MD、TXT 等）',
         wbUploading: '上传中…', wbUploadDone: '上传完成',
@@ -242,7 +246,9 @@ window.__ModuleLoader__.load({
       .weknora-wb-table th { text-align: start; font-weight: 500; color: var(--dsw-alias-label-caption);
         padding: 10px 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12.5px; }
       .weknora-wb-table td { padding: 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); vertical-align: middle; }
+      .weknora-wb-table tbody tr { cursor: pointer; }
       .weknora-wb-table tbody tr:hover { background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 55%, transparent); }
+      .weknora-wb-table tbody tr.is-active { background: color-mix(in srgb, #22c55e 10%, var(--dsw-alias-markdown-code-block)); }
       .weknora-wb-filecell { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
       .weknora-wb-fileicon { display: inline-flex; align-items: center; justify-content: center; flex: none;
         inline-size: 34px; block-size: 34px; border-radius: 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
@@ -268,8 +274,9 @@ window.__ModuleLoader__.load({
       .weknora-wb-drop:hover { border-color: #22c55e; }
       .weknora-wb-textarea { min-block-size: 110px; resize: vertical; font-family: inherit; }
       .weknora-wb-empty { padding: 48px 20px; text-align: center; color: var(--dsw-alias-label-caption); display: grid; gap: 10px; justify-items: center; }
-      .weknora-wb-drawer { margin: 0 20px 16px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); display: grid; gap: 10px; max-block-size: 360px; overflow: auto; }
+      .weknora-wb-drawer { margin: 0 20px 14px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); display: grid; gap: 10px;
+        max-block-size: 46vh; overflow: auto; flex: none; }
     `;
 
     function inputReady(input, busy) {
@@ -1342,10 +1349,14 @@ window.__ModuleLoader__.load({
       const [uploadTagId, setUploadTagId] = useState('');
       const fileInputRef = useRef(null);
 
-      // Chunks preview
+      // Document preview / chunks state
       const [chunksDoc, setChunksDoc] = useState(null);
       const [chunks, setChunks] = useState([]);
+      const [chunksTotal, setChunksTotal] = useState(0);
+      const [chunksPage, setChunksPage] = useState(1);
+      const [previewMode, setPreviewMode] = useState('full'); // 'full' | 'chunks'
       const [loadingChunks, setLoadingChunks] = useState(false);
+      const [previewImage, setPreviewImage] = useState(null);
 
       const tagMap = useMemo(() => new Map(tags.map(tag => [tag.id, tag.name])), [tags]);
       const activeKb = useMemo(() => kbs.find(kb => kb.id === selectedKbId) || kbs[0] || null, [kbs, selectedKbId]);
@@ -1557,18 +1568,34 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function handleViewChunks(doc) {
+      async function handleViewChunks(doc, page = 1) {
         if (!doc?.id) return;
         setChunksDoc(doc);
+        setChunksPage(page);
+        if (isFaq || doc.type === 'faq') {
+          setChunks([{ id: doc.id, index: 0, content: doc.answerPreview || doc.title || '', images: [] }]);
+          setChunksTotal(1);
+          setLoadingChunks(false);
+          return;
+        }
         setLoadingChunks(true);
         setChunks([]);
+        setErrorMsg('');
         try {
-          const res = await fetch(`api/weknora-visual/workbench?action=chunks&knowledgeId=${encodeURIComponent(doc.id)}`, {
+          const params = new URLSearchParams({
+            action: 'chunks',
+            knowledgeId: doc.id,
+            kbId: selectedKbId || '',
+            page: String(page),
+            pageSize: '30',
+          });
+          const res = await fetch(`api/weknora-visual/workbench?${params}`, {
             credentials: 'same-origin',
           });
           const data = await res.json();
           if (!data?.ok) throw new Error(data?.error || t('failed'));
           setChunks(Array.isArray(data.chunks) ? data.chunks : []);
+          setChunksTotal(typeof data.total === 'number' ? data.total : (data.chunks?.length ?? 0));
         } catch (err) {
           setErrorMsg(err?.message || t('failed'));
         } finally {
@@ -1589,7 +1616,10 @@ window.__ModuleLoader__.load({
           h('span', { className: 'weknora-wb-dot is-proc' }), status || t('wbStatusProc'));
       }
 
-      return h('div', { className: 'weknora-wb' },
+      const mergedPreviewText = useMemo(() => chunks.map(c => c.content || '').filter(Boolean).join('\n\n'), [chunks]);
+      const mergedPreviewImages = useMemo(() => chunks.flatMap(c => Array.isArray(c.images) ? c.images : []), [chunks]);
+
+      return h(ImageViewer.Provider, { value: setPreviewImage }, h('div', { className: 'weknora-wb' },
         h('header', { className: 'weknora-wb-topbar' },
           h('div', { className: 'weknora-wb-crumb' },
             h(PanelIcon),
@@ -1723,16 +1753,50 @@ window.__ModuleLoader__.load({
         ),
         chunksDoc && h('section', { className: 'weknora-wb-drawer' },
           h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
-            h('strong', null, `${t('wbChunksTitle')} · ${chunksDoc.title || chunksDoc.id}`),
-            h('button', { type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => setChunksDoc(null) }, t('close')),
+            h('div', { className: 'weknora-row' },
+              h('strong', null, chunksDoc.title || chunksDoc.fileName || chunksDoc.id),
+              chunksTotal > 0 && h('span', { className: 'weknora-badge' }, `${chunksTotal} ${t('docChunks')}`),
+            ),
+            h('div', { className: 'weknora-row' },
+              !isFaq && h('button', {
+                type: 'button', className: 'weknora-button weknora-button-sm',
+                'aria-pressed': previewMode === 'full',
+                onClick: () => setPreviewMode('full'),
+              }, t('wbPreviewFull')),
+              !isFaq && h('button', {
+                type: 'button', className: 'weknora-button weknora-button-sm',
+                'aria-pressed': previewMode === 'chunks',
+                onClick: () => setPreviewMode('chunks'),
+              }, t('wbPreviewChunks')),
+              !isFaq && chunksDoc.type !== 'url' && h('a', {
+                className: 'weknora-button weknora-button-sm',
+                style: { textDecoration: 'none', display: 'inline-flex', alignItems: 'center' },
+                href: `api/weknora-visual/workbench?action=download&knowledgeId=${encodeURIComponent(chunksDoc.id)}`,
+                download: chunksDoc.fileName || chunksDoc.title || 'document',
+              }, t('wbDownload')),
+              h('button', { type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => setChunksDoc(null) }, t('close')),
+            ),
           ),
           loadingChunks && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
           !loadingChunks && chunks.length === 0 && h('p', { className: 'weknora-caption' }, t('wbChunksEmpty')),
-          !loadingChunks && chunks.length > 0 && h('div', { className: 'weknora-chunk-list' },
-            chunks.map((c, idx) => h('div', { key: c.id || idx, className: 'weknora-chunk' },
-              h('span', { className: 'weknora-caption' }, `#${c.index ?? idx}`),
-              h('p', { className: 'weknora-excerpt' }, c.content),
-            ))),
+          !loadingChunks && chunks.length > 0 && (previewMode === 'full'
+            ? renderMarkdown(mergedPreviewText, mergedPreviewImages, t, true)
+            : h('div', { className: 'weknora-chunk-list' },
+              chunks.map((c, idx) => h('div', { key: c.id || idx, className: 'weknora-chunk' },
+                h('span', { className: 'weknora-caption' }, `#${c.index ?? idx}`),
+                renderMarkdown(c.content || '', Array.isArray(c.images) ? c.images : [], t, true),
+              )))),
+          !loadingChunks && !isFaq && (chunksPage > 1 || chunksTotal > chunksPage * 30) && h('div', { className: 'weknora-row', style: { justifyContent: 'flex-end' } },
+            h('button', {
+              type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksPage <= 1,
+              onClick: () => handleViewChunks(chunksDoc, chunksPage - 1),
+            }, t('wbPrevPage')),
+            h('span', { className: 'weknora-caption' }, `${chunksPage}`),
+            h('button', {
+              type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksTotal <= chunksPage * 30,
+              onClick: () => handleViewChunks(chunksDoc, chunksPage + 1),
+            }, t('wbNextPage')),
+          ),
         ),
         h('div', {
           className: `weknora-wb-content${dragging ? ' is-dragging' : ''}`,
@@ -1765,7 +1829,11 @@ window.__ModuleLoader__.load({
                   const timeStr = formatShortTime(doc.createdAt || doc.updatedAt);
                   const subParts = [doc.source || doc.type || '', sizeStr, timeStr].filter(Boolean);
                   const tagLabel = doc.tagId ? (tagMap.get(doc.tagId) || doc.tagId) : '';
-                  return h('tr', { key: doc.id || idx },
+                  return h('tr', {
+                    key: doc.id || idx,
+                    className: chunksDoc?.id === doc.id ? 'is-active' : undefined,
+                    onClick: () => handleViewChunks(doc, 1),
+                  },
                     h('td', null, h('div', { className: 'weknora-wb-filecell' },
                       h('span', { className: `weknora-wb-fileicon ${badge.cls}` }, badge.label),
                       h('div', { className: 'weknora-wb-filemeta' },
@@ -1775,10 +1843,10 @@ window.__ModuleLoader__.load({
                     )),
                     h('td', null, tagLabel ? h('span', { className: 'weknora-badge' }, tagLabel) : h('span', { className: 'weknora-caption' }, '—')),
                     h('td', null, renderStatus(doc.parseStatus)),
-                    h('td', null, h('div', { className: 'weknora-actions' },
-                      !isFaq && h('button', {
+                    h('td', null, h('div', { className: 'weknora-actions', onClick: e => e.stopPropagation() },
+                      h('button', {
                         type: 'button', className: 'weknora-button weknora-button-sm',
-                        onClick: () => handleViewChunks(doc),
+                        onClick: () => handleViewChunks(doc, 1),
                       }, t('wbViewChunks')),
                       !isFaq && h('button', {
                         type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger',
@@ -1788,7 +1856,8 @@ window.__ModuleLoader__.load({
                   );
                 }))),
         ),
-      );
+        previewImage && h(ImageDialog, { preview: previewImage, dismiss: setPreviewImage, t }),
+      ));
     }
 
     function ToolMediaView({ toolName, block, t }) {

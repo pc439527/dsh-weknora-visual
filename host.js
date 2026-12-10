@@ -249,6 +249,19 @@ export async function prepareSearchResult(result, credentials, scope) {
   };
 }
 
+export async function prepareChunksResult(result, credentials, scope) {
+  const allImages = (result.chunks ?? []).flatMap(chunk => chunk.images ?? []);
+  const aliases = await buildImageAliases(allImages, credentials, scope);
+  return {
+    ...result,
+    chunks: (result.chunks ?? []).map(chunk => ({
+      ...chunk,
+      content: rewriteMarkdownImages(chunk.content, aliases),
+      images: mapImageList(chunk.images, aliases),
+    })),
+  };
+}
+
 function admitBrowser(connection, request) {
   const admission = connection.admit({ headers: request.headers });
   if ('rejection' in admission) return admission.rejection;
@@ -433,6 +446,16 @@ export function createWorkbenchHandler({ connection, handlers }) {
       const url = new URL(request.url);
       const action = url.searchParams.get('action') || '';
       if (request.method === 'GET') {
+        if (action === 'download' && typeof handlers.download === 'function') {
+          const file = await handlers.download(url.searchParams, request.signal);
+          const headers = {
+            ...PRIVATE_HEADERS,
+            'Content-Type': file.contentType || 'application/octet-stream',
+            'Content-Length': String(file.bytes.byteLength),
+          };
+          if (file.contentDisposition) headers['Content-Disposition'] = file.contentDisposition;
+          return new Response(file.bytes, { status: 200, headers });
+        }
         const result = await handlers.get(action, url.searchParams, request.signal);
         return jsonRes({ ok: true, ...result }, 200);
       }
