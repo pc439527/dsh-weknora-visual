@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createImageHandler, mediaKey, openImage, prepareResult, prepareSearchResult, registerShortImageUrls, sealImage } from '../host.js';
+import {
+  createImageHandler,
+  createModeHandler,
+  loadModeState,
+  mediaKey,
+  openImage,
+  prepareResult,
+  prepareSearchResult,
+  prepareWikiPageResult,
+  registerShortImageUrls,
+  saveModeState,
+  sealImage,
+} from '../host.js';
 
 function credentialStore() {
   const records = new Map();
@@ -131,4 +143,103 @@ test('serves only authenticated browser image requests with a valid image token'
   const shortRes = await handler(new Request(`http://localhost${aliasList[0].shortUrl}`, { headers: { cookie: 'owner' } }));
   assert.equal(shortRes.status, 200);
   assert.equal(shortRes.headers.get('content-type'), 'image/png');
+});
+
+test('persists and resets runtime mode state safely', async () => {
+  const credentials = credentialStore();
+  const initial = await loadModeState(credentials);
+  assert.deepEqual(initial, {
+    enabled: false,
+    knowledgeBaseIds: null,
+    chatMode: null,
+    agentId: null,
+    webSearchEnabled: null,
+    lastSaveKbId: '',
+  });
+
+  const saved = await saveModeState(credentials, {
+    enabled: true,
+    knowledgeBaseIds: [' kb-1 ', 'kb-2', 'kb-1', ''],
+    chatMode: 'agent',
+    agentId: ' ops-bot ',
+    webSearchEnabled: true,
+    lastSaveKbId: ' kb-2 ',
+  });
+  assert.deepEqual(saved, {
+    enabled: true,
+    knowledgeBaseIds: ['kb-1', 'kb-2'],
+    chatMode: 'agent',
+    agentId: 'ops-bot',
+    webSearchEnabled: true,
+    lastSaveKbId: 'kb-2',
+  });
+  assert.deepEqual(await loadModeState(credentials), saved);
+
+  // Invalid chatMode is ignored; resetOverrides clears overrides while keeping enabled and lastSaveKbId.
+  const reset = await saveModeState(credentials, { chatMode: 'invalid', resetOverrides: true });
+  assert.deepEqual(reset, {
+    enabled: true,
+    knowledgeBaseIds: null,
+    chatMode: null,
+    agentId: null,
+    webSearchEnabled: null,
+    lastSaveKbId: 'kb-2',
+  });
+});
+
+test('mode handler enforces browser auth and forwards meta query & partial updates', async () => {
+  const browserPeer = {};
+  let lastMetaFlag = null;
+  let lastPatch = null;
+  const handler = createModeHandler({
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+    },
+    async getModeState({ includeMeta }) {
+      lastMetaFlag = includeMeta;
+      return { enabled: true, knowledgeBases: includeMeta ? [{ id: 'kb-1', name: 'Ops' }] : undefined };
+    },
+    async updateModeState(patch) {
+      lastPatch = patch;
+      return { enabled: Boolean(patch.enabled), overrides: { chatMode: patch.chatMode ?? null } };
+    },
+  });
+
+  assert.equal((await handler(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
+  const getRes = await (await handler(new Request('http://localhost/api/weknora-visual/mode?meta=1', {
+    headers: { cookie: 'owner' },
+  }))).json();
+  assert.equal(lastMetaFlag, true);
+  assert.equal(getRes.ok, true);
+  assert.equal(getRes.knowledgeBases.length, 1);
+
+  const postRes = await (await handler(new Request('http://localhost/api/weknora-visual/mode', {
+    method: 'POST',
+    headers: { cookie: 'owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: true, chatMode: 'agent' }),
+  }))).json();
+  assert.equal(postRes.ok, true);
+  assert.deepEqual(lastPatch, { enabled: true, chatMode: 'agent' });
+});
+
+test('seals Markdown images inside Wiki pages via prepareWikiPageResult', async () => {
+  const credentials = credentialStore();
+  const wikiResult = await prepareWikiPageResult({
+    knowledgeBase: { id: 'kb-one', name: 'Ops' },
+    page: {
+      slug: 'arch',
+      title: 'Architecture',
+      content: 'Overview\n![Diagram](resource://wiki-img-1)\nSee [[net]]',
+      outLinks: ['net'],
+      inLinks: [],
+      images: [{ source: 'resource://wiki-img-1', alt: 'Diagram', locator: { kind: 'resource', handle: 'wiki-img-1', knowledgeBaseId: 'kb-one' } }],
+    },
+  }, credentials, 'scope');
+  assert.match(wikiResult.page.content, /!\[Diagram\]\(weknora-image-1\)/);
+  assert.equal(wikiResult.page.images.length, 1);
+  assert.match(wikiResult.page.images[0].path, /^api\/weknora-visual\/image\?token=[\w-]+$/);
 });

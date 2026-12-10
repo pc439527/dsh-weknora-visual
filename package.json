@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-weknora-visual",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "private": true,
   "description": "WeKnora knowledge base answers with inline images in DeepSeek Harness",
   "type": "module",

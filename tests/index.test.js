@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apply, Config, parseCommandArgs } from '../index.js';
 
-test('parses --kb, --top, --tag, --new, --agent, --web, and --title flags cleanly from command input', () => {
+test('parses --kb, --top, --tag, --new, --session, --agent, --web, and --title flags cleanly from command input', () => {
   assert.deepEqual(parseCommandArgs('sap ecc 有哪些服务器？'), {
     query: 'sap ecc 有哪些服务器？',
     knowledgeBaseIds: undefined,
     matchCount: undefined,
     tagIds: undefined,
     forceNew: false,
+    sessionId: undefined,
     mode: undefined,
     agentId: undefined,
     webSearchEnabled: undefined,
@@ -20,6 +21,7 @@ test('parses --kb, --top, --tag, --new, --agent, --web, and --title flags cleanl
     matchCount: 8,
     tagIds: ['网络', 'SAP'],
     forceNew: false,
+    sessionId: undefined,
     mode: undefined,
     agentId: undefined,
     webSearchEnabled: undefined,
@@ -31,17 +33,19 @@ test('parses --kb, --top, --tag, --new, --agent, --web, and --title flags cleanl
     matchCount: 20,
     tagIds: undefined,
     forceNew: true,
+    sessionId: undefined,
     mode: 'agent',
     agentId: 'ops-bot',
     webSearchEnabled: true,
     title: undefined,
   });
-  assert.deepEqual(parseCommandArgs('--kb kb-1 --title "排障结论" -t 运维 # 笔记内容'), {
+  assert.deepEqual(parseCommandArgs('--session sess-99 --kb kb-1 --title "排障结论" -t 运维 # 笔记内容'), {
     query: '# 笔记内容',
     knowledgeBaseIds: ['kb-1'],
     matchCount: undefined,
     tagIds: ['运维'],
     forceNew: false,
+    sessionId: 'sess-99',
     mode: undefined,
     agentId: undefined,
     webSearchEnabled: undefined,
@@ -116,7 +120,7 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   }))).json();
   assert.equal(initialMode.enabled, false);
 
-  // Turning ON the WeKnora toggle dynamically registers all 7 tools.
+  // Turning ON the WeKnora toggle dynamically registers all 10 tools.
   const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
     method: 'POST',
     headers: { cookie: 'owner', 'content-type': 'application/json' },
@@ -125,12 +129,15 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   assert.equal(toggledMode.enabled, true);
   assert.deepEqual([...registeredTools.keys()].sort(), [
     'weknora_ask',
+    'weknora_graph_search',
     'weknora_import_url',
     'weknora_list_docs',
     'weknora_list_kbs',
     'weknora_read_chunks',
     'weknora_save_note',
     'weknora_search',
+    'weknora_wiki_list',
+    'weknora_wiki_read',
   ]);
 
   // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
@@ -197,4 +204,152 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   assert.equal(savedJson.settings.webSearchEnabled, true);
   assert.equal(savedJson.settings.allowWrite, true);
   assert.doesNotMatch(JSON.stringify(savedJson), /sk-super-secret-1234/);
+});
+
+test('restores persisted toggle on startup, isolates sessions per conversation, and executes Wiki/Graph/Chunks-with-images tools', async () => {
+  const registeredCommands = new Map();
+  const registeredTools = new Map();
+  const registeredRoutes = new Map();
+  const records = new Map([
+    ['weknora-visual/mode-state', { kind: 'grant', payload: { enabled: true, knowledgeBaseIds: ['kb-1'], chatMode: 'knowledge', agentId: null, webSearchEnabled: true, lastSaveKbId: '' } }],
+  ]);
+  const browserPeer = {};
+  const ctx = {
+    effect(fn) { return fn(); },
+    credentials: {
+      async resolve() { return undefined; },
+      async readRecord(key) { return records.get(key); },
+      async modifyRecord(key, mutate) {
+        const next = mutate(records.get(key));
+        if (next !== undefined) records.set(key, next);
+      },
+    },
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+      fetch: { register(route) { registeredRoutes.set(route.path, route); } },
+    },
+    commands: { register(cmd) { registeredCommands.set(cmd.name, cmd); } },
+    tools: {
+      register(tool) {
+        registeredTools.set(tool.name, tool);
+        return () => { registeredTools.delete(tool.name); };
+      },
+    },
+  };
+
+  let createdSessionSeq = 0;
+  const chatCalls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({ success: true, data: [{ id: 'kb-1', name: 'Ops KB', type: 'document' }] });
+    }
+    if (u.pathname.endsWith('/sessions') && init.method === 'POST') {
+      createdSessionSeq++;
+      return Response.json({ success: true, data: { id: `sess-${createdSessionSeq}` } });
+    }
+    if (u.pathname.includes('/knowledge-chat/')) {
+      const sessId = u.pathname.split('/knowledge-chat/')[1];
+      const body = JSON.parse(init.body || '{}');
+      chatCalls.push({ sessId, body });
+      const sse = [
+        `event: message\r\ndata: ${JSON.stringify({ response_type: 'answer', content: `Reply for ${sessId}`, done: true })}\r\n\r\n`,
+        `event: message\r\ndata: ${JSON.stringify({ response_type: 'complete', done: true })}\r\n\r\n`,
+      ].join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (u.pathname.includes('/chunks/doc-1')) {
+      return Response.json({
+        success: true,
+        data: {
+          total: 1,
+          items: [{
+            id: 'c-1',
+            chunk_index: 0,
+            content: 'Network diagram ![Topo](resource://topo-1)',
+            image_info: JSON.stringify([{ url: 'resource://topo-1', caption: '拓扑图' }]),
+          }],
+        },
+      });
+    }
+    if (u.pathname.includes('/knowledge-bases/kb-1/wiki/pages') && !u.pathname.endsWith('/wiki/pages/arch')) {
+      return Response.json({
+        pages: [{ slug: 'arch', title: 'Architecture', page_type: 'knowledge', folder_name: 'Core' }],
+        folders: [{ id: 'f-1', name: 'Core' }],
+      });
+    }
+    if (u.pathname.endsWith('/knowledge-bases/kb-1/wiki/pages/arch')) {
+      return Response.json({
+        page: { slug: 'arch', title: 'Architecture', page_type: 'knowledge', content: '# Arch\nSee [[net]]', out_links: ['net'], in_links: ['index'] },
+      });
+    }
+    if (u.pathname.endsWith('/knowledge-bases/kb-1/graph-search')) {
+      return Response.json({
+        nodes: [{ id: 'n1', slug: 'sap', title: 'SAP', type: 'system' }, { id: 'n2', slug: 'ss4', title: 'SS4', type: 'service' }],
+        edges: [{ source: 'n1', target: 'n2', label: 'routes_to' }],
+      });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key' }));
+    // Allow startup hydration microtask to finish restoring persisted enabled=true state.
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(registeredTools.size, 10);
+
+    // Multi-conversation session isolation + runtime override (web_search_enabled=true from mode-state).
+    const askCmd = registeredCommands.get('weknora');
+    const rA1 = await askCmd.handler({ rawInput: 'hello A', conversationId: 'conv-A' });
+    assert.equal(rA1.kind, 'success');
+    const rB1 = await askCmd.handler({ rawInput: 'hello B', conversationId: 'conv-B' });
+    assert.equal(rB1.kind, 'success');
+    const rA2 = await askCmd.handler({ rawInput: 'follow up A', conversationId: 'conv-A' });
+    assert.equal(rA2.kind, 'success');
+    const rExplicit = await askCmd.handler({ rawInput: '--session sess-explicit ping', conversationId: 'conv-B' });
+    assert.equal(rExplicit.kind, 'success');
+
+    assert.equal(chatCalls[0].sessId, 'sess-1');
+    assert.equal(chatCalls[1].sessId, 'sess-2');
+    assert.equal(chatCalls[2].sessId, 'sess-1');
+    assert.equal(chatCalls[3].sessId, 'sess-explicit');
+    assert.equal(chatCalls[0].body.web_search_enabled, true);
+
+    // weknora_read_chunks seals embedded images and emits weknora-image fence instructions.
+    const chunksTool = registeredTools.get('weknora_read_chunks');
+    const chunksVal = await chunksTool.execute({ knowledgeId: 'doc-1' }, {});
+    assert.equal(chunksVal.images.length, 1);
+    assert.match(chunksVal.images[0].shortId, /^[a-f0-9]{8}$/);
+    const chunksRendered = chunksTool.output.render({ knowledgeId: 'doc-1' }, chunksVal);
+    assert.match(chunksRendered[0].text, /```weknora-image\nweknora-image:[a-f0-9]{8} \| /);
+    const chunksMeta = chunksTool.output.presentationMeta({ knowledgeId: 'doc-1' }, chunksVal);
+    assert.equal(chunksMeta.kind, 'weknora_chunks');
+    assert.equal(chunksMeta.images.length, 1);
+
+    // weknora_wiki_list, weknora_wiki_read, and weknora_graph_search
+    const wikiListVal = await registeredTools.get('weknora_wiki_list').execute({}, {});
+    assert.equal(wikiListVal.total, 1);
+    assert.equal(wikiListVal.pages[0].slug, 'arch');
+
+    const wikiReadTool = registeredTools.get('weknora_wiki_read');
+    const wikiReadVal = await wikiReadTool.execute({ slug: 'arch' }, {});
+    assert.equal(wikiReadVal.title, 'Architecture');
+    assert.deepEqual(wikiReadVal.outLinks, ['net']);
+    assert.equal(wikiReadTool.output.presentationMeta({}, wikiReadVal).kind, 'weknora_wiki_read');
+
+    const graphTool = registeredTools.get('weknora_graph_search');
+    const graphVal = await graphTool.execute({ query: 'SAP' }, {});
+    assert.equal(graphVal.nodeCount, 2);
+    assert.equal(graphVal.edgeCount, 1);
+    const graphRendered = graphTool.output.render({ query: 'SAP' }, graphVal);
+    assert.match(graphRendered[0].text, /SAP --\[routes_to\]--> SS4/);
+    assert.equal(graphTool.output.presentationMeta({ query: 'SAP' }, graphVal).kind, 'weknora_graph_search');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

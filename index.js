@@ -7,13 +7,17 @@ import {
   createTestHandler,
   createWorkbenchHandler,
   IMAGE_ROUTE,
+  loadModeState,
   loadSavedSettings,
   maskSecret,
   MODE_ROUTE,
+  normalizeModeState,
   prepareChunksResult,
   prepareResult,
   prepareSearchResult,
+  prepareWikiPageResult,
   registerShortImageUrls,
+  saveModeState,
   saveSettings,
   SETTINGS_ROUTE,
   TEST_ROUTE,
@@ -137,6 +141,17 @@ const TOOL_DOCS_OUTPUT = {
         required: ['id', 'title'],
       },
     },
+    tags: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          name: { type: 'string' },
+        },
+        required: ['id', 'name'],
+      },
+    },
   },
   required: ['knowledgeBase', 'knowledgeBaseId', 'total', 'documents'],
   additionalProperties: false,
@@ -159,8 +174,90 @@ const TOOL_CHUNKS_OUTPUT = {
         required: ['id', 'index', 'content'],
       },
     },
+    images: { type: 'array', items: TOOL_IMAGE_ITEM },
   },
   required: ['knowledgeId', 'total', 'chunks'],
+  additionalProperties: false,
+};
+
+const TOOL_WIKI_LIST_OUTPUT = {
+  type: 'object',
+  properties: {
+    knowledgeBase: { type: 'string' },
+    knowledgeBaseId: { type: 'string' },
+    total: { type: 'number' },
+    pages: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          slug: { type: 'string' },
+          title: { type: 'string' },
+          pageType: { type: 'string' },
+          folderName: { type: 'string' },
+          summary: { type: 'string' },
+        },
+        required: ['slug', 'title'],
+      },
+    },
+  },
+  required: ['knowledgeBase', 'knowledgeBaseId', 'total', 'pages'],
+  additionalProperties: false,
+};
+
+const TOOL_WIKI_READ_OUTPUT = {
+  type: 'object',
+  properties: {
+    knowledgeBase: { type: 'string' },
+    knowledgeBaseId: { type: 'string' },
+    slug: { type: 'string' },
+    title: { type: 'string' },
+    pageType: { type: 'string' },
+    content: { type: 'string' },
+    truncated: { type: 'boolean' },
+    outLinks: { type: 'array', items: { type: 'string' } },
+    inLinks: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['knowledgeBase', 'knowledgeBaseId', 'slug', 'title', 'content', 'outLinks', 'inLinks'],
+  additionalProperties: false,
+};
+
+const TOOL_GRAPH_SEARCH_OUTPUT = {
+  type: 'object',
+  properties: {
+    knowledgeBase: { type: 'string' },
+    knowledgeBaseId: { type: 'string' },
+    query: { type: 'string' },
+    nodeCount: { type: 'number' },
+    edgeCount: { type: 'number' },
+    nodes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          slug: { type: 'string' },
+          title: { type: 'string' },
+          pageType: { type: 'string' },
+          group: { type: 'string' },
+        },
+        required: ['id', 'title'],
+      },
+    },
+    edges: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          source: { type: 'string' },
+          target: { type: 'string' },
+          label: { type: 'string' },
+        },
+        required: ['source', 'target'],
+      },
+    },
+  },
+  required: ['knowledgeBase', 'knowledgeBaseId', 'nodeCount', 'edgeCount', 'nodes', 'edges'],
   additionalProperties: false,
 };
 
@@ -213,6 +310,7 @@ export function parseCommandArgs(rawInput) {
   const tagIds = [];
   let matchCount;
   let forceNew = false;
+  let sessionId;
   let mode;
   let agentId;
   let webSearchEnabled;
@@ -248,6 +346,13 @@ export function parseCommandArgs(rawInput) {
     if (newMatch) {
       forceNew = true;
       rest = rest.slice(newMatch[0].length);
+      continue;
+    }
+    const sessionMatch = /^--session(?:=|\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+|$)/u.exec(rest);
+    if (sessionMatch) {
+      const value = (sessionMatch[1] ?? sessionMatch[2] ?? sessionMatch[3] ?? '').trim();
+      if (value) sessionId = value;
+      rest = rest.slice(sessionMatch[0].length);
       continue;
     }
     const webMatch = /^--web(?:\s+|$)/u.exec(rest);
@@ -288,11 +393,21 @@ export function parseCommandArgs(rawInput) {
     matchCount,
     tagIds: tagIds.length ? tagIds : undefined,
     forceNew,
+    sessionId,
     mode,
     agentId,
     webSearchEnabled,
     title,
   };
+}
+
+function formatInlineImageNote(images) {
+  const imgs = Array.isArray(images) ? images.filter(img => img?.shortId) : [];
+  if (!imgs.length) return '';
+  return `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法（会被系统屏蔽显示无法预览），严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
+    const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
+    return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
+  }).join('\n')}`;
 }
 
 function summarizeKb(row, configuredSet) {
@@ -321,9 +436,31 @@ export function apply(ctx, config) {
   let savedOverrides = null;
   let cachedClient = null;
   let cachedClientKey = '';
-  let lastSessionId = null;
-  let kbModeEnabled = false;
+  const MAX_TRACKED_SESSIONS = 50;
+  const sessionsByConversation = new Map();
+  let modeState = normalizeModeState(null);
+  let modeStateLoaded = false;
+  let disposed = false;
   let activeToolDisposers = [];
+
+  const rememberSession = (convKey, sessionId) => {
+    if (!sessionId) return;
+    const key = convKey || 'default';
+    sessionsByConversation.delete(key);
+    sessionsByConversation.set(key, sessionId);
+    if (sessionsByConversation.size > MAX_TRACKED_SESSIONS) {
+      const oldestKey = sessionsByConversation.keys().next().value;
+      sessionsByConversation.delete(oldestKey);
+    }
+  };
+
+  const ensureModeLoaded = async () => {
+    if (!modeStateLoaded) {
+      modeState = await loadModeState(ctx.credentials);
+      modeStateLoaded = true;
+    }
+    return modeState;
+  };
 
   const unregisterKbTools = () => {
     for (const dispose of activeToolDisposers) {
@@ -441,7 +578,7 @@ export function apply(ctx, config) {
     savedOverrides = await saveSettings(ctx.credentials, patch);
     cachedClient = null;
     cachedClientKey = '';
-    lastSessionId = null;
+    sessionsByConversation.clear();
     return getPublicSettings();
   };
 
@@ -478,18 +615,43 @@ export function apply(ctx, config) {
     }
   };
 
+  const resolveRuntimeOptions = async (explicit = {}, effective) => {
+    const state = await ensureModeLoaded();
+    const explicitKbs = Array.isArray(explicit.knowledgeBaseIds) && explicit.knowledgeBaseIds.length
+      ? explicit.knowledgeBaseIds
+      : undefined;
+    const runtimeKbs = Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length
+      ? state.knowledgeBaseIds
+      : undefined;
+    const knowledgeBaseIds = explicitKbs ?? runtimeKbs;
+    const mode = explicit.mode ?? (explicit.agentId ? 'agent' : (state.chatMode ?? effective.defaultChatMode));
+    const effectiveAgentId = state.agentId !== null ? state.agentId : effective.defaultAgentId;
+    const agentId = explicit.agentId ?? (mode === 'agent' && effectiveAgentId ? effectiveAgentId : undefined);
+    const webSearchEnabled = explicit.webSearchEnabled ?? (state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled);
+    return { knowledgeBaseIds, mode, agentId, webSearchEnabled };
+  };
+
+  const resolveDefaultSingleKb = async (explicitKbTarget) => {
+    if (typeof explicitKbTarget === 'string' && explicitKbTarget.trim()) return explicitKbTarget.trim();
+    const state = await ensureModeLoaded();
+    if (Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length > 0) {
+      return state.knowledgeBaseIds[0];
+    }
+    const effective = await getEffectiveConfig();
+    return effective.knowledgeBaseIds?.[0] || '';
+  };
+
   const ask = async (question, signal, options = {}) => {
     if (typeof question !== 'string' || !question.trim()) throw new WeknoraError('INVALID_QUERY');
     const effective = await getEffectiveConfig();
     const client = await makeClient();
-    const mode = options.mode ?? (options.agentId ? 'agent' : effective.defaultChatMode);
-    const agentId = options.agentId ?? (mode === 'agent' && effective.defaultAgentId ? effective.defaultAgentId : undefined);
-    const webSearchEnabled = options.webSearchEnabled ?? effective.webSearchEnabled;
+    const runtime = await resolveRuntimeOptions(options, effective);
     const result = await client.ask(question, signal, {
       ...options,
-      mode,
-      agentId,
-      webSearchEnabled,
+      knowledgeBaseIds: runtime.knowledgeBaseIds,
+      mode: runtime.mode,
+      agentId: runtime.agentId,
+      webSearchEnabled: runtime.webSearchEnabled,
     });
     return prepareResult(result, ctx.credentials, await computeScope());
   };
@@ -498,9 +660,11 @@ export function apply(ctx, config) {
     if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY');
     const effective = await getEffectiveConfig();
     const client = await makeClient();
+    const runtime = await resolveRuntimeOptions(options, effective);
     const result = await client.search(query, signal, {
       matchCount: effective.defaultSearchCount,
       ...options,
+      knowledgeBaseIds: runtime.knowledgeBaseIds,
     });
     return prepareSearchResult(result, ctx.credentials, await computeScope());
   };
@@ -614,12 +778,14 @@ export function apply(ctx, config) {
           }
           if (action === 'wiki-index') {
             const kbId = params.get('kbId') || '';
-            return client.getWikiIndex(kbId, signal);
+            const raw = await client.getWikiIndex(kbId, signal);
+            return prepareWikiPageResult(raw, ctx.credentials, await computeScope());
           }
           if (action === 'wiki-page') {
             const kbId = params.get('kbId') || '';
             const slug = params.get('slug') || '';
-            return client.getWikiPage(kbId, slug, signal);
+            const raw = await client.getWikiPage(kbId, slug, signal);
+            return prepareWikiPageResult(raw, ctx.credentials, await computeScope());
           }
           if (action === 'wiki-graph') {
             const kbId = params.get('kbId') || '';
@@ -653,6 +819,10 @@ export function apply(ctx, config) {
               content: body.content,
               tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
             }, signal);
+            if (doc?.knowledgeBase?.id) {
+              modeState = await saveModeState(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
+              modeStateLoaded = true;
+            }
             return { document: doc };
           }
           if (action === 'import-url') {
@@ -666,6 +836,47 @@ export function apply(ctx, config) {
           if (action === 'create-tag') {
             const tag = await client.createTag(body.kbId, body.name, signal);
             return { tag };
+          }
+          if (action === 'update-tag') {
+            const tag = await client.updateTag(body.kbId, body.tagId, body.name, signal);
+            return { tag };
+          }
+          if (action === 'delete-tag') {
+            return client.deleteTag(body.kbId, body.tagId, signal);
+          }
+          if (action === 'assign-tag') {
+            return client.assignKnowledgeTag(body.knowledgeIds ?? body.knowledgeId, body.tagId ?? '', signal);
+          }
+          if (action === 'batch-delete-docs') {
+            const ids = Array.isArray(body.knowledgeIds)
+              ? [...new Set(body.knowledgeIds.map(v => String(v ?? '').trim()).filter(Boolean))]
+              : [];
+            if (!ids.length) throw new Error('Select at least one document to delete.');
+            const deletedIds = [];
+            for (const id of ids) {
+              await client.deleteKnowledge(id, signal);
+              deletedIds.push(id);
+            }
+            return { deleted: deletedIds.length, ids: deletedIds };
+          }
+          if (action === 'create-faq') {
+            const entry = await client.createFaqEntry(body.kbId, {
+              question: body.question,
+              answer: body.answer,
+              similarQuestions: body.similarQuestions,
+            }, signal);
+            return { entry };
+          }
+          if (action === 'update-faq') {
+            return client.updateFaqEntry(body.kbId, body.entryId, {
+              question: body.question,
+              answer: body.answer,
+              similarQuestions: body.similarQuestions,
+              isEnabled: body.isEnabled,
+            }, signal);
+          }
+          if (action === 'delete-faq') {
+            return client.deleteFaqEntry(body.kbId, body.entryId, signal);
           }
           if (action === 'delete-doc') {
             return client.deleteKnowledge(body.knowledgeId, signal);
@@ -700,18 +911,69 @@ export function apply(ctx, config) {
     }),
   }), 'WeKnora workbench route');
 
+  const buildModePayload = async ({ includeMeta = false, signal } = {}) => {
+    const state = await ensureModeLoaded();
+    const effective = await getEffectiveConfig();
+    const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
+    const effectiveChatMode = state.chatMode ?? effective.defaultChatMode;
+    const effectiveAgentId = state.agentId !== null ? state.agentId : effective.defaultAgentId;
+    const effectiveWebSearch = state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled;
+    const payload = {
+      enabled: state.enabled,
+      overrides: {
+        knowledgeBaseIds: state.knowledgeBaseIds,
+        chatMode: state.chatMode,
+        agentId: state.agentId,
+        webSearchEnabled: state.webSearchEnabled,
+      },
+      effective: {
+        knowledgeBaseIds: effectiveKbs,
+        chatMode: effectiveChatMode,
+        agentId: effectiveAgentId,
+        webSearchEnabled: effectiveWebSearch,
+      },
+      lastSaveKbId: state.lastSaveKbId || '',
+    };
+    if (includeMeta) {
+      let knowledgeBases = [];
+      let agents = [];
+      try {
+        const client = await makeClient();
+        const [kbRows, agentRows] = await Promise.allSettled([
+          client.listKnowledgeBases(signal),
+          client.listAgents(signal),
+        ]);
+        const selectedSet = new Set(effectiveKbs ?? []);
+        if (kbRows.status === 'fulfilled') {
+          knowledgeBases = kbRows.value.map(row => summarizeKb(row, selectedSet));
+        }
+        if (agentRows.status === 'fulfilled') {
+          agents = agentRows.value;
+        }
+      } catch {
+        // tolerate unconfigured or offline WeKnora when opening popover
+      }
+      payload.knowledgeBases = knowledgeBases;
+      payload.agents = agents;
+    }
+    return payload;
+  };
+
   ctx.effect(() => ctx.connection.fetch.register({
     path: MODE_ROUTE,
     methods: ['GET', 'POST'],
     requestBody: 'buffered',
     fetch: createModeHandler({
       connection: ctx.connection,
-      getMode: () => kbModeEnabled,
-      setMode: (next) => {
-        const target = Boolean(next);
-        if (target === kbModeEnabled) return;
-        kbModeEnabled = target;
-        syncKbTools();
+      getModeState: buildModePayload,
+      updateModeState: async (patch) => {
+        const prevEnabled = (await ensureModeLoaded()).enabled;
+        modeState = await saveModeState(ctx.credentials, patch);
+        modeStateLoaded = true;
+        if (modeState.enabled !== prevEnabled) {
+          syncKbTools();
+        }
+        return buildModePayload({ includeMeta: false });
       },
     }),
   }), 'WeKnora mode route');
@@ -732,17 +994,19 @@ export function apply(ctx, config) {
     name: 'weknora',
     description: '向 WeKnora 知识库提问并展示图文回答（支持多轮追问、--new、--kb、--tag、--agent、--web）',
     input: { hint: '<问题>' },
-    async handler({ rawInput, signal }) {
+    async handler(event) {
+      const { rawInput, signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora invoked (${(rawInput || '').trim().length} chars)`);
       try {
         const {
-          query, knowledgeBaseIds, tagIds, forceNew, mode, agentId, webSearchEnabled,
+          query, knowledgeBaseIds, tagIds, forceNew, sessionId: explicitSessionId, mode, agentId, webSearchEnabled,
         } = parseCommandArgs(rawInput);
-        const sessionId = forceNew ? undefined : (lastSessionId ?? undefined);
+        const convKey = event?.conversationId || event?.sessionId || event?.threadId || 'default';
+        const sessionId = explicitSessionId ?? (forceNew ? undefined : sessionsByConversation.get(convKey));
         const result = await ask(query, signal, {
           knowledgeBaseIds, tagIds, sessionId, mode, agentId, webSearchEnabled,
         });
-        if (result.sessionId) lastSessionId = result.sessionId;
+        if (result.sessionId) rememberSession(convKey, result.sessionId);
         return { kind: 'success', text: JSON.stringify(result) };
       } catch (error) {
         return { kind: 'error', text: messageFor(error, signal) };
@@ -971,14 +1235,7 @@ export function apply(ctx, config) {
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
             return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${item.excerpt}`;
           });
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortId) : [];
-          const imageNote = imgs.length > 0
-            ? `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法（会被系统屏蔽显示无法预览），严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
-              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
-              return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
-            }).join('\n')}`
-            : '';
-          return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${imageNote}` }];
+          return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${formatInlineImageNote(value.images)}` }];
         },
         presentationMeta(_args, value) {
           const results = Array.isArray(value?.results) ? value.results : [];
@@ -1076,14 +1333,7 @@ export function apply(ctx, config) {
           const sources = value.sources.length ? `\n\nSources:\n${value.sources.map(title => `- ${title}`).join('\n')}` : '';
           const state = value.noMatch ? 'WeKnora returned no matching source.\n' : '';
           const truncated = value.truncated ? '\n\nWeKnora returned a shortened answer.' : '';
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortId) : [];
-          const imageNote = imgs.length > 0
-            ? `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法，严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
-              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
-              return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
-            }).join('\n')}`
-            : '';
-          return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${imageNote}` }];
+          return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${formatInlineImageNote(value.images)}` }];
         },
         presentationMeta(_args, value) {
           const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
@@ -1150,20 +1400,32 @@ export function apply(ctx, config) {
       output: {
         schema: TOOL_DOCS_OUTPUT,
         render(_args, value) {
-          if (!value.documents.length) return [{ type: 'text', text: `No documents found in "${value.knowledgeBase}".` }];
+          const tagNote = Array.isArray(value.tags) && value.tags.length
+            ? `\nTags: ${value.tags.map(t => `${t.name} (${t.id})`).join(', ')}`
+            : '';
+          if (!value.documents.length) return [{ type: 'text', text: `No documents found in "${value.knowledgeBase}".${tagNote}` }];
           const lines = value.documents.map(doc => `- ${doc.title || 'Untitled'} (id: ${doc.id}${doc.parseStatus ? `, status: ${doc.parseStatus}` : ''}${doc.chunkCount !== undefined ? `, chunks: ${doc.chunkCount}` : ''})`);
-          return [{ type: 'text', text: `${value.knowledgeBase} (${value.total} total):\n${lines.join('\n')}` }];
+          return [{ type: 'text', text: `${value.knowledgeBase} (${value.total} total):\n${lines.join('\n')}${tagNote}` }];
         },
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
       async execute(args, { signal }) {
         try {
-          const res = await listDocsOrFaq(args?.knowledgeBaseId, signal, {
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const res = await listDocsOrFaq(kbTarget, signal, {
             keyword: args?.keyword,
             page: args?.page,
             pageSize: args?.pageSize,
           });
+          let tags = [];
+          try {
+            const client = await makeClient();
+            const rawTags = await client.listTags(res.knowledgeBase.id, signal);
+            tags = rawTags.slice(0, 50).map(t => ({ id: t.id, name: t.name }));
+          } catch {
+            tags = [];
+          }
           return {
             knowledgeBase: res.knowledgeBase.name,
             knowledgeBaseId: res.knowledgeBase.id,
@@ -1176,6 +1438,7 @@ export function apply(ctx, config) {
               ...(doc.parseStatus ? { parseStatus: doc.parseStatus } : {}),
               ...(doc.chunkCount !== undefined ? { chunkCount: doc.chunkCount } : {}),
             })),
+            ...(tags.length ? { tags } : {}),
           };
         } catch (error) {
           throw new Error(messageFor(error, signal));
@@ -1184,11 +1447,12 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_read_chunks',
-      description: '【WeKnora 知识库模式已开启】按 knowledgeId 读取 WeKnora 文档的完整分块原文，解决检索切片上下文不全的问题。Read ordered chunks of a specific WeKnora document by knowledgeId.',
+      description: '【WeKnora 知识库模式已开启】按 knowledgeId 读取 WeKnora 文档的完整分块原文与内嵌原图，解决检索切片上下文不全的问题。Read ordered chunks and embedded images of a specific WeKnora document by knowledgeId.',
       parameters: {
         type: 'object',
         properties: {
           knowledgeId: { type: 'string', description: 'Document knowledge_id from weknora_list_docs.' },
+          knowledgeBaseId: { type: 'string', description: 'Optional knowledge base ID (improves image resource resolution when chunk metadata omits it).' },
           page: { type: 'number', description: 'Optional page number (default 1).' },
           pageSize: { type: 'number', description: 'Optional chunks per page (1-100, default 20).' },
         },
@@ -1200,7 +1464,18 @@ export function apply(ctx, config) {
         render(_args, value) {
           if (!value.chunks.length) return [{ type: 'text', text: `No chunks found for document ${value.knowledgeId}.` }];
           const blocks = value.chunks.map(chunk => `[#${chunk.index}] ${chunk.content}`);
-          return [{ type: 'text', text: blocks.join('\n\n---\n\n') }];
+          return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${formatInlineImageNote(value.images)}` }];
+        },
+        presentationMeta(_args, value) {
+          const chunks = Array.isArray(value?.chunks) ? value.chunks : [];
+          const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
+          return {
+            kind: 'weknora_chunks',
+            knowledgeId: typeof value?.knowledgeId === 'string' ? value.knowledgeId : '',
+            resultCount: chunks.length,
+            total: typeof value?.total === 'number' ? value.total : chunks.length,
+            images,
+          };
         },
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
@@ -1208,10 +1483,27 @@ export function apply(ctx, config) {
       async execute(args, { signal }) {
         try {
           const client = await makeClient();
-          const res = await client.listChunks(args?.knowledgeId, signal, {
+          const kbId = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const raw = await client.listChunks(args?.knowledgeId, signal, {
+            kbId: kbId || undefined,
             page: args?.page,
             pageSize: args?.pageSize,
           });
+          const res = await prepareChunksResult(raw, ctx.credentials, await computeScope());
+          const seenPaths = new Set();
+          const images = [];
+          for (const chunk of (res.chunks ?? [])) {
+            for (const img of (chunk.images ?? [])) {
+              if (!img?.path || seenPaths.has(img.path)) continue;
+              seenPaths.add(img.path);
+              images.push({
+                source: img.source,
+                alt: img.alt || '',
+                path: img.path,
+              });
+            }
+          }
+          await registerShortImageUrls(ctx.credentials, images);
           return {
             knowledgeId: res.knowledgeId,
             total: res.total,
@@ -1220,6 +1512,196 @@ export function apply(ctx, config) {
               index: chunk.index,
               content: chunk.content,
             })),
+            ...(images.length ? { images } : {}),
+          };
+        } catch (error) {
+          throw new Error(messageFor(error, signal));
+        }
+      },
+    },
+    {
+      name: 'weknora_wiki_list',
+      description: '【WeKnora 知识库模式已开启】列出指定知识库的 Wiki 目录页面与摘要页，快速浏览全库知识结构并获取 slug 供 weknora_wiki_read 阅读。List Wiki pages and summaries in a WeKnora knowledge base.',
+      parameters: {
+        type: 'object',
+        properties: {
+          knowledgeBaseId: { type: 'string', description: 'Optional knowledge base ID or name (defaults to active/first KB).' },
+          keyword: { type: 'string', description: 'Optional keyword to filter Wiki pages.' },
+          pageType: { type: 'string', description: 'Optional page type filter (e.g. knowledge, summary).' },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        schema: TOOL_WIKI_LIST_OUTPUT,
+        render(_args, value) {
+          if (!value.pages.length) return [{ type: 'text', text: `No Wiki pages found in "${value.knowledgeBase}".` }];
+          const lines = value.pages.map(p => `- ${p.title} (slug: ${p.slug}${p.pageType ? `, type: ${p.pageType}` : ''}${p.folderName ? `, folder: ${p.folderName}` : ''})`);
+          return [{ type: 'text', text: `${value.knowledgeBase} Wiki (${value.total} pages):\n${lines.join('\n')}\n\nUse weknora_wiki_read with slug to inspect full content.` }];
+        },
+      },
+      timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+      isConcurrencySafe: () => true,
+      async execute(args, { signal }) {
+        try {
+          const client = await makeClient();
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const res = await client.listWikiPages(kbTarget, signal, {
+            keyword: args?.keyword,
+            pageType: args?.pageType,
+          });
+          const folderById = new Map((res.folders ?? []).map(f => [f.id, f.name]));
+          const pages = (res.pages ?? []).slice(0, 80).map(p => ({
+            slug: p.slug,
+            title: p.title || p.slug,
+            ...(p.pageType ? { pageType: p.pageType } : {}),
+            ...(p.folderName || folderById.get(p.folderId) ? { folderName: p.folderName || folderById.get(p.folderId) } : {}),
+            ...(p.summary ? { summary: p.summary.slice(0, 200) } : {}),
+          }));
+          return {
+            knowledgeBase: res.knowledgeBase.name,
+            knowledgeBaseId: res.knowledgeBase.id,
+            total: res.pages?.length ?? pages.length,
+            pages,
+          };
+        } catch (error) {
+          throw new Error(messageFor(error, signal));
+        }
+      },
+    },
+    {
+      name: 'weknora_wiki_read',
+      description: '【WeKnora 知识库模式已开启】阅读指定 WeKnora 知识库的 Wiki 索引页或具体页面全文，并返回双向链接（outLinks / inLinks）用于关联追踪。Read a WeKnora Wiki page (or index when slug is omitted or "index").',
+      parameters: {
+        type: 'object',
+        properties: {
+          knowledgeBaseId: { type: 'string', description: 'Optional knowledge base ID or name (defaults to active/first KB).' },
+          slug: { type: 'string', description: 'Wiki page slug from weknora_wiki_list or outLinks; omit or pass "index" for the Wiki index page.' },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        schema: TOOL_WIKI_READ_OUTPUT,
+        render(_args, value) {
+          const outNote = value.outLinks.length ? `\n\nRelated (outLinks): ${value.outLinks.join(', ')}` : '';
+          const inNote = value.inLinks.length ? `\nBacklinks (inLinks): ${value.inLinks.join(', ')}` : '';
+          const truncNote = value.truncated ? '\n\n[Content truncated]' : '';
+          return [{ type: 'text', text: `# ${value.title} (${value.knowledgeBase} / ${value.slug})\n\n${value.content}${truncNote}${outNote}${inNote}` }];
+        },
+        presentationMeta(_args, value) {
+          return {
+            kind: 'weknora_wiki_read',
+            title: typeof value?.title === 'string' ? value.title : '',
+            slug: typeof value?.slug === 'string' ? value.slug : '',
+            knowledgeBase: typeof value?.knowledgeBase === 'string' ? value.knowledgeBase : '',
+            outLinks: Array.isArray(value?.outLinks) ? value.outLinks.slice(0, 8) : [],
+            inLinks: Array.isArray(value?.inLinks) ? value.inLinks.slice(0, 8) : [],
+            images: [],
+          };
+        },
+      },
+      timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+      isConcurrencySafe: () => true,
+      async execute(args, { signal }) {
+        try {
+          const client = await makeClient();
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const slug = typeof args?.slug === 'string' && args.slug.trim() ? args.slug.trim() : 'index';
+          const res = slug === 'index'
+            ? await client.getWikiIndex(kbTarget, signal)
+            : await client.getWikiPage(kbTarget, slug, signal);
+          const rawContent = res.page?.content || res.page?.summary || '';
+          const MAX_WIKI_CHARS = 24_000;
+          const truncated = rawContent.length > MAX_WIKI_CHARS;
+          const content = truncated ? rawContent.slice(0, MAX_WIKI_CHARS) : rawContent;
+          return {
+            knowledgeBase: res.knowledgeBase.name,
+            knowledgeBaseId: res.knowledgeBase.id,
+            slug: res.page?.slug || slug,
+            title: res.page?.title || slug,
+            ...(res.page?.pageType ? { pageType: res.page.pageType } : {}),
+            content,
+            ...(truncated ? { truncated: true } : {}),
+            outLinks: Array.isArray(res.page?.outLinks) ? res.page.outLinks : [],
+            inLinks: Array.isArray(res.page?.inLinks) ? res.page.inLinks : [],
+          };
+        } catch (error) {
+          throw new Error(messageFor(error, signal));
+        }
+      },
+    },
+    {
+      name: 'weknora_graph_search',
+      description: '【WeKnora 知识库模式已开启】按实体名称检索知识图谱关系，或留空 query 获取全库 Wiki 关系图谱概览。Search entities and relations in the WeKnora knowledge graph (or fetch the Wiki graph overview when query is omitted).',
+      parameters: {
+        type: 'object',
+        properties: {
+          knowledgeBaseId: { type: 'string', description: 'Optional knowledge base ID or name (defaults to active/first KB).' },
+          query: { type: 'string', description: 'Optional entity keyword to search in the knowledge graph; omit for full Wiki graph overview.' },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        schema: TOOL_GRAPH_SEARCH_OUTPUT,
+        render(_args, value) {
+          if (!value.nodes.length) {
+            return [{ type: 'text', text: `No knowledge graph entities found in "${value.knowledgeBase}"${value.query ? ` for "${value.query}"` : ''}.` }];
+          }
+          const titleById = new Map(value.nodes.map(n => [n.id, n.title || n.id]));
+          const nodeLines = value.nodes.map(n => `- ${n.title}${n.pageType ? ` [${n.pageType}]` : ''}${n.slug && n.slug !== n.title ? ` (slug: ${n.slug})` : ''}`);
+          const edgeLines = value.edges.map(e => `- ${titleById.get(e.source) || e.source} --${e.label ? `[${e.label}]` : ''}--> ${titleById.get(e.target) || e.target}`);
+          const parts = [
+            `Knowledge Graph (${value.knowledgeBase}${value.query ? ` · query: "${value.query}"` : ''}): ${value.nodeCount} nodes, ${value.edgeCount} edges`,
+            `Entities:\n${nodeLines.join('\n')}`,
+          ];
+          if (edgeLines.length) parts.push(`Relations:\n${edgeLines.join('\n')}`);
+          return [{ type: 'text', text: parts.join('\n\n') }];
+        },
+        presentationMeta(_args, value) {
+          return {
+            kind: 'weknora_graph_search',
+            query: typeof value?.query === 'string' ? value.query : '',
+            knowledgeBase: typeof value?.knowledgeBase === 'string' ? value.knowledgeBase : '',
+            nodeCount: typeof value?.nodeCount === 'number' ? value.nodeCount : 0,
+            edgeCount: typeof value?.edgeCount === 'number' ? value.edgeCount : 0,
+            sources: Array.isArray(value?.nodes) ? value.nodes.map(n => n.title).filter(Boolean).slice(0, 6) : [],
+            images: [],
+          };
+        },
+      },
+      timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
+      isConcurrencySafe: () => true,
+      async execute(args, { signal }) {
+        try {
+          const client = await makeClient();
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const query = typeof args?.query === 'string' ? args.query.trim() : '';
+          const res = query
+            ? await client.searchGraph(kbTarget, query, signal)
+            : await client.getWikiGraph(kbTarget, signal);
+          const nodes = (res.nodes ?? []).slice(0, 40).map(n => ({
+            id: n.id,
+            ...(n.slug ? { slug: n.slug } : {}),
+            title: n.title || n.id,
+            ...(n.pageType ? { pageType: n.pageType } : {}),
+            ...(n.group ? { group: n.group } : {}),
+          }));
+          const keptIds = new Set(nodes.map(n => n.id));
+          const edges = (res.edges ?? [])
+            .filter(e => keptIds.has(e.source) && keptIds.has(e.target))
+            .slice(0, 60)
+            .map(e => ({
+              source: e.source,
+              target: e.target,
+              ...(e.label ? { label: e.label } : {}),
+            }));
+          return {
+            knowledgeBase: res.knowledgeBase.name,
+            knowledgeBaseId: res.knowledgeBase.id,
+            ...(query ? { query } : {}),
+            nodeCount: res.nodes?.length ?? nodes.length,
+            edgeCount: res.edges?.length ?? edges.length,
+            nodes,
+            edges,
           };
         } catch (error) {
           throw new Error(messageFor(error, signal));
@@ -1319,7 +1801,7 @@ export function apply(ctx, config) {
 
   const syncKbTools = () => {
     unregisterKbTools();
-    if (!kbModeEnabled) return;
+    if (disposed || !modeState.enabled) return;
     for (const def of kbToolDefinitions) {
       try {
         const dispose = ctx.tools.register(def);
@@ -1330,5 +1812,14 @@ export function apply(ctx, config) {
     }
   };
 
-  ctx.effect(() => () => unregisterKbTools(), 'WeKnora dynamic tools cleanup');
+  ctx.effect(() => {
+    disposed = false;
+    void ensureModeLoaded().then((state) => {
+      if (!disposed && state.enabled) syncKbTools();
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      unregisterKbTools();
+    };
+  }, 'WeKnora dynamic tools lifecycle');
 }

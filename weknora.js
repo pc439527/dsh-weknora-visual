@@ -830,6 +830,68 @@ export function createWeknoraClient({
     };
   }
 
+  async function updateTag(kbTarget, tagId, name, signal) {
+    if (typeof tagId !== 'string' || !PATH_ID.test(tagId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid tag ID.');
+    }
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a tag name.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const id = tagId.trim();
+    const data = await json(`/knowledge-bases/${kb.id}/tags/${id}`, {
+      method: 'PUT',
+      body: { name: name.trim() },
+    }, signal);
+    return {
+      id: typeof data?.id === 'string' ? data.id : id,
+      name: typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : name.trim(),
+      knowledgeBaseId: kb.id,
+    };
+  }
+
+  async function deleteTag(kbTarget, tagId, signal) {
+    if (typeof tagId !== 'string' || !PATH_ID.test(tagId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid tag ID.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const id = tagId.trim();
+    await withDeadline(signal, requestTimeoutMs, async (deadline) => {
+      await request(`${api}/knowledge-bases/${kb.id}/tags/${id}`, { method: 'DELETE', signal: deadline });
+    });
+    return { deleted: true, id, knowledgeBaseId: kb.id };
+  }
+
+  async function assignKnowledgeTag(knowledgeIds, tagId, signal) {
+    const ids = (Array.isArray(knowledgeIds) ? knowledgeIds : [knowledgeIds])
+      .map(v => String(v ?? '').trim())
+      .filter(v => PATH_ID.test(v));
+    if (!ids.length) {
+      throw new WeknoraError('INVALID_QUERY', 'Select at least one valid document ID.');
+    }
+    const cleanTagId = typeof tagId === 'string' && tagId.trim() ? tagId.trim() : '';
+    if (cleanTagId && !PATH_ID.test(cleanTagId)) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid tag ID.');
+    }
+    const mapBody = Object.fromEntries(ids.map(id => [id, cleanTagId || null]));
+    try {
+      await jsonFlexible('/knowledge/tags', {
+        method: 'PUT',
+        body: { updates: mapBody },
+      }, signal);
+      return { updated: ids.length, ids, tagId: cleanTagId };
+    } catch (error) {
+      if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
+    }
+    for (const id of ids) {
+      await jsonFlexible(`/knowledge/${id}`, {
+        method: 'PUT',
+        body: { tag_id: cleanTagId },
+      }, signal);
+    }
+    return { updated: ids.length, ids, tagId: cleanTagId };
+  }
+
   async function uploadFileKnowledge(kbTarget, { fileName, mimeType = 'application/octet-stream', bytes, tagIds } = {}, signal) {
     if (typeof fileName !== 'string' || !fileName.trim()) {
       throw new WeknoraError('INVALID_QUERY', 'Select a file to upload.');
@@ -1061,15 +1123,19 @@ export function createWeknoraClient({
     throw lastError ?? invalidResponse();
   }
 
-  function normalizeWikiPage(row) {
+  function normalizeWikiPage(row, kbId) {
     if (!row || typeof row !== 'object') return null;
     const slug = typeof row.slug === 'string' ? row.slug.trim() : (typeof row.id === 'string' ? row.id.trim() : '');
     const title = [row.title, row.name, slug].find((v) => typeof v === 'string' && v.trim())?.trim() ?? '';
+    const content = typeof row.content === 'string' ? row.content : (typeof row.markdown === 'string' ? row.markdown : '');
     const outLinks = Array.isArray(row.out_links ?? row.outLinks)
       ? (row.out_links ?? row.outLinks).map(v => typeof v === 'string' ? v : (v?.slug ?? v?.target ?? '')).filter(Boolean)
       : [];
     const inLinks = Array.isArray(row.in_links ?? row.inLinks)
       ? (row.in_links ?? row.inLinks).map(v => typeof v === 'string' ? v : (v?.slug ?? v?.source ?? '')).filter(Boolean)
+      : [];
+    const images = content
+      ? distinctImages(markdownImages(content)).map((image) => describeImage(image, undefined, undefined, kbId))
       : [];
     return {
       slug,
@@ -1078,11 +1144,12 @@ export function createWeknoraClient({
       folderId: typeof row.folder_id === 'string' ? row.folder_id : '',
       folderName: typeof row.folder_name === 'string' ? row.folder_name : (typeof row.category === 'string' ? row.category : ''),
       summary: typeof row.summary === 'string' ? row.summary : '',
-      content: typeof row.content === 'string' ? row.content : (typeof row.markdown === 'string' ? row.markdown : ''),
+      content,
       updatedAt: typeof row.updated_at === 'string' ? row.updated_at : (typeof row.created_at === 'string' ? row.created_at : ''),
       linkCount: typeof row.link_count === 'number' ? row.link_count : (outLinks.length + inLinks.length),
       outLinks,
       inLinks,
+      images,
     };
   }
 
@@ -1122,9 +1189,10 @@ export function createWeknoraClient({
     const kb = await resolveSingleKb(signal, kbTarget);
     const data = await wikiJson(kb.id, '/index', {}, signal);
     if (typeof data === 'string') {
-      return { knowledgeBase: { id: kb.id, name: kb.name }, page: { slug: 'index', title: 'Wiki Index', pageType: 'index', content: data, outLinks: [], inLinks: [] } };
+      const images = distinctImages(markdownImages(data)).map((image) => describeImage(image, undefined, undefined, kb.id));
+      return { knowledgeBase: { id: kb.id, name: kb.name }, page: { slug: 'index', title: 'Wiki Index', pageType: 'index', content: data, outLinks: [], inLinks: [], images } };
     }
-    const page = normalizeWikiPage(data?.page ?? data?.index_page ?? data) ?? { slug: 'index', title: 'Wiki Index', pageType: 'index', content: '', outLinks: [], inLinks: [] };
+    const page = normalizeWikiPage(data?.page ?? data?.index_page ?? data, kb.id) ?? { slug: 'index', title: 'Wiki Index', pageType: 'index', content: '', outLinks: [], inLinks: [], images: [] };
     if (!page.slug) page.slug = 'index';
     if (!page.title) page.title = 'Wiki Index';
     return { knowledgeBase: { id: kb.id, name: kb.name }, page };
@@ -1141,7 +1209,7 @@ export function createWeknoraClient({
     const kb = await resolveSingleKb(signal, kbTarget);
     const encoded = segments.map(encodeURIComponent).join('/');
     const data = await wikiJson(kb.id, `/pages/${encoded}`, {}, signal);
-    const page = normalizeWikiPage(data?.page ?? data);
+    const page = normalizeWikiPage(data?.page ?? data, kb.id);
     if (!page) throw invalidResponse();
     if (!page.slug) page.slug = segments.join('/');
     return { knowledgeBase: { id: kb.id, name: kb.name }, page };
@@ -1243,6 +1311,77 @@ export function createWeknoraClient({
     };
   }
 
+  async function createFaqEntry(kbTarget, { question, answer, similarQuestions = [] } = {}, signal) {
+    if (typeof question !== 'string' || !question.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a FAQ question.');
+    }
+    if (typeof answer !== 'string' || !answer.trim()) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a FAQ answer.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const sim = (Array.isArray(similarQuestions) ? similarQuestions : [])
+      .map(s => String(s ?? '').trim())
+      .filter(Boolean);
+    const body = {
+      standard_question: question.trim(),
+      answers: [answer.trim()],
+      ...(sim.length ? { similar_questions: sim } : {}),
+      is_enabled: true,
+    };
+    let data;
+    try {
+      data = await jsonFlexible(`/knowledge-bases/${kb.id}/faq/entry`, { method: 'POST', body }, signal);
+    } catch (error) {
+      if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
+      data = await jsonFlexible(`/knowledge-bases/${kb.id}/faq/entries`, { method: 'POST', body: { entries: [body] } }, signal);
+    }
+    return {
+      id: typeof data?.id === 'string' ? data.id : '',
+      question: question.trim(),
+      answers: [answer.trim()],
+      similarQuestions: sim,
+      isEnabled: true,
+      knowledgeBase: { id: kb.id, name: kb.name },
+    };
+  }
+
+  async function updateFaqEntry(kbTarget, entryId, { question, answer, similarQuestions, isEnabled } = {}, signal) {
+    if (typeof entryId !== 'string' || !PATH_ID.test(entryId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid FAQ entry ID.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const id = entryId.trim();
+    const body = {};
+    if (typeof question === 'string' && question.trim()) body.standard_question = question.trim();
+    if (typeof answer === 'string' && answer.trim()) body.answers = [answer.trim()];
+    if (Array.isArray(similarQuestions)) {
+      body.similar_questions = similarQuestions.map(s => String(s ?? '').trim()).filter(Boolean);
+    }
+    if (typeof isEnabled === 'boolean') body.is_enabled = isEnabled;
+    await jsonFlexible(`/knowledge-bases/${kb.id}/faq/entries/${id}`, { method: 'PUT', body }, signal);
+    return { updated: true, id, knowledgeBase: { id: kb.id, name: kb.name } };
+  }
+
+  async function deleteFaqEntry(kbTarget, entryId, signal) {
+    if (typeof entryId !== 'string' || !PATH_ID.test(entryId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid FAQ entry ID.');
+    }
+    const kb = await resolveSingleKb(signal, kbTarget);
+    const id = entryId.trim();
+    try {
+      await withDeadline(signal, requestTimeoutMs, async (deadline) => {
+        await request(`${api}/knowledge-bases/${kb.id}/faq/entries/${id}`, { method: 'DELETE', signal: deadline });
+      });
+    } catch (error) {
+      if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
+      await jsonFlexible(`/knowledge-bases/${kb.id}/faq/entries`, {
+        method: 'DELETE',
+        body: { ids: [id] },
+      }, signal);
+    }
+    return { deleted: true, id, knowledgeBase: { id: kb.id, name: kb.name } };
+  }
+
   async function checkConnection(signal) {
     const started = Date.now();
     const knowledgeBases = await listKnowledgeBases(signal, { force: true });
@@ -1296,6 +1435,9 @@ export function createWeknoraClient({
     listAgents,
     listTags,
     createTag,
+    updateTag,
+    deleteTag,
+    assignKnowledgeTag,
     ask,
     search,
     listDocuments,
@@ -1312,6 +1454,9 @@ export function createWeknoraClient({
     searchGraph,
     getCapabilities,
     listFaq,
+    createFaqEntry,
+    updateFaqEntry,
+    deleteFaqEntry,
     checkConnection,
     fetchImage,
   };

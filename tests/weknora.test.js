@@ -576,3 +576,52 @@ test('falls back across wiki route prefixes on HTML 200 SPA responses and parses
   assert.equal(graph.nodes.length, 1);
   assert.equal(graph.nodes[0].title, 'Node One');
 });
+
+test('supports tag rename/delete, batch document tag assignment with fallback, and FAQ entry CRUD', async () => {
+  const calls = [];
+  const client = createWeknoraClient(config, async (uri, init = {}) => {
+    const url = new URL(uri);
+    calls.push({ method: init.method ?? 'GET', path: url.pathname, body: init.body ? JSON.parse(init.body) : undefined });
+    if (url.pathname === '/deploy/api/v1/knowledge-bases') return envelope(rows);
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/tags/tag-1' && init.method === 'PUT') {
+      return envelope({ id: 'tag-1', name: 'Renamed' });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/tags/tag-1' && init.method === 'DELETE') {
+      return envelope({ deleted: true });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge/tags' && init.method === 'PUT') {
+      return new Response(null, { status: 404 });
+    }
+    if (url.pathname.startsWith('/deploy/api/v1/knowledge/doc-') && init.method === 'PUT') {
+      return envelope({ updated: true });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/faq/entry' && init.method === 'POST') {
+      return envelope({ id: 'faq-1' });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/faq/entries/faq-1' && init.method === 'PUT') {
+      return envelope({ updated: true });
+    }
+    if (url.pathname === '/deploy/api/v1/knowledge-bases/kb-one/faq/entries/faq-1' && init.method === 'DELETE') {
+      return envelope({ deleted: true });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const renamed = await client.updateTag('kb-one', 'tag-1', 'Renamed');
+  assert.equal(renamed.name, 'Renamed');
+  const deletedTag = await client.deleteTag('kb-one', 'tag-1');
+  assert.equal(deletedTag.deleted, true);
+
+  // Batch tag assignment falls back cleanly when /knowledge/tags returns 404.
+  const assigned = await client.assignKnowledgeTag(['doc-1', 'doc-2'], 'tag-2');
+  assert.equal(assigned.updated, 2);
+  assert.ok(calls.some(c => c.path === '/deploy/api/v1/knowledge/doc-1' && c.body.tag_id === 'tag-2'));
+  assert.ok(calls.some(c => c.path === '/deploy/api/v1/knowledge/doc-2' && c.body.tag_id === 'tag-2'));
+
+  const createdFaq = await client.createFaqEntry('kb-one', { question: 'Q1?', answer: 'A1', similarQuestions: ['Q1 alt'] });
+  assert.equal(createdFaq.id, 'faq-1');
+  const updatedFaq = await client.updateFaqEntry('kb-one', 'faq-1', { answer: 'A1 updated' });
+  assert.equal(updatedFaq.updated, true);
+  const deletedFaq = await client.deleteFaqEntry('kb-one', 'faq-1');
+  assert.equal(deletedFaq.deleted, true);
+});

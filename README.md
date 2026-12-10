@@ -2,8 +2,8 @@
 
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-Plugin-16a34a?style=flat-square)](https://github.com/pc439527/dsh-weknora-visual)
 [![WeKnora API](https://img.shields.io/badge/WeKnora-API%20v1-3b82f6?style=flat-square)](https://github.com/Tencent/WeKnora)
-[![Version](https://img.shields.io/badge/version-0.3.0-22c55e?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-24%20passed-22c55e?style=flat-square)](#开发与测试)
+[![Version](https://img.shields.io/badge/version-0.6.0-22c55e?style=flat-square)](#)
+[![Tests](https://img.shields.io/badge/tests-30%20passed-22c55e?style=flat-square)](#开发与测试)
 
 在 **DeepSeek Harness（DSH）** 中无缝接入腾讯开源知识库 [WeKnora](https://github.com/Tencent/WeKnora) —— 将 **侧边栏知识库工作台（文档 / Wiki / 知识图谱）**、**正文高清图文问答**、**多轮与 Agent 对话**、**一键沉淀入库** 以及 **输入框按需开关** 融为一体。
 
@@ -29,12 +29,13 @@
 
 | 模块 | 能力亮点 |
 | :--- | :--- |
-| **侧边栏知识工作台** | 左侧栏独立入口「WeKnora 知识库」，支持切换/新建知识库、文档搜索、标签过滤、拖拽/多选上传文件（PDF/DOCX/XLSX/MD/TXT）、网页抓取导入、Markdown 笔记新增、删除文档 |
+| **侧边栏知识工作台** | 左侧栏独立入口「WeKnora 知识库」，支持切换/新建知识库、文档搜索与分页、解析中自动轮询进度、批量打标/批量删除、完整标签管理（新建/重命名/删除）、FAQ 问答对增删改、拖拽上传多文件与网页/笔记导入 |
+| **工作台 ↔ 对话双向联动** | 文档预览抽屉、Wiki 页面与图谱详情均支持一键复制 `/weknora` 提问命令；对话卡片与工具卡片的来源徽章支持一键定位到侧边栏工作台对应文档/Wiki/图谱 |
 | **文档点击预览 & 下载** | 点击任意文档行即展开预览面板，支持「全文预览 / 分块视图」切换、内嵌图片点击放大、长文档翻页以及「下载原文件」 |
-| **Wiki & 知识图谱** | 顶栏 `文档 / Wiki / 图谱` 三页签：Wiki 支持索引页、知识/摘要双栏与目录树折叠、点击 `[[双向链接]]` 跳转；图谱支持力导向 SVG 缩放/拖拽/悬停高亮、实体图谱检索与一键跳转对应 Wiki 页面 |
+| **Wiki & 知识图谱** | 顶栏 `文档 / Wiki / 图谱` 三页签：Wiki 支持索引页、知识/摘要双栏、目录树、服务端搜索、`[[双向链接]]` 跳转、阅读历史前进/后退、TOC 大纲定位与正文安全代理原图；图谱支持类型图例筛选、自动适配视图（Fit）、1跳/2跳邻域聚焦、实体检索与一键跳转 Wiki |
 | **正文图文并茂** | 基于 `AES-256-GCM` 密封令牌与浏览器会话鉴权的图片安全代理，支持 `/weknora` 卡片与普通对话回复正文（`weknora-image` 块）高清内嵌渲染，永不暴露上游 API Key |
-| **多轮 · Agent · 联网 · 标签** | `/weknora` 默认复用会话支持连续追问（`--new` 开新会话），支持 `--agent <ID>` 智能体对话、`--web` 联网搜索、`--tag <标签>` 精准过滤 |
-| **只读保护 & 动态开关** | 输入框 `WeKnora` 按钮一键控制是否向大模型注入知识库工具；设置页默认开启「只读保护（`allowWrite: false`）」，防止大模型误写知识库 |
+| **多轮 · Agent · 联网 · 标签** | `/weknora` 按会话隔离复用上下文（支持 `--new` 开新会话、`--session <ID>` 精准续接），支持 `--agent <ID>`、`--web`、`--tag <标签>`，回答卡片支持一键「存入知识库」 |
+| **快捷控制面板 & 状态持久化** | 输入框 `WeKnora` 按钮持久化开关状态并附带 `▾` 快捷面板，可随时勾选当前检索知识库、切换 `RAG / Agent` 模式与联网搜索；默认开启「只读保护（`allowWrite: false`）」 |
 
 ---
 
@@ -97,7 +98,7 @@ flowchart LR
 
 | 命令 | 说明 | 示例 |
 | :--- | :--- | :--- |
-| `/weknora [--new] [--kb <库>] [--tag <标签>] [--agent <ID>] [--web] <问题>` | 发起图文知识库问答，默认自动复用会话支持连续追问（`--new` 开启新会话） | `/weknora --kb 运维知识库 --web SS4 传输路径？` |
+| `/weknora [--new] [--session <ID>] [--kb <库>] [--tag <标签>] [--agent <ID>] [--web] <问题>` | 发起图文知识库问答，按对话隔离复用会话（`--new` 开新会话，`--session` 指定会话），卡片支持一键存入知识库 | `/weknora --kb 运维知识库 --web SS4 传输路径？` |
 | `/weknora-search [--kb <库>] [--tag <标签>] [--top <数量>] <关键词>` | 秒级纯检索原文切片与配图（不走慢速生成，自动降级至单库混合检索） | `/weknora-search --top 8 --tag 架构 端口` |
 | `/weknora-kbs` | 列出当前 API Key 可访问的全部知识库，支持一键插入提问 / 检索 / 文档命令 | `/weknora-kbs` |
 | `/weknora-docs [--kb <库>] [关键词]` | 列出知识库内的文档或 FAQ 清单、ID、分块数与解析状态 | `/weknora-docs --kb 运维知识库 SAP` |
@@ -108,15 +109,18 @@ flowchart LR
 
 ## Agent 工具（供 DSH 大模型按需调用）
 
-点亮输入框旁的 **`WeKnora`** 按钮后，以下 7 个工具将动态注册供大模型自主调用（关闭按钮即刻注销）：
+点亮输入框旁的 **`WeKnora`** 按钮后，以下 10 个工具将动态注册供大模型自主调用（关闭按钮即刻注销；开关与快捷面板作用域持久化保存，重启自动恢复）：
 
 | 工具名 | 用途 |
 | :--- | :--- |
 | `weknora_list_kbs` | 获取可用知识库列表（名称、ID、类型、描述） |
 | `weknora_search` | 快速检索知识库原文切片与配图（支持 `knowledgeBaseIds`、`tagIds`、`matchCount`） |
 | `weknora_ask` | 端到端 RAG / Agent 问答（支持 `mode`、`agentId`、`webSearchEnabled`、`sessionId` 多轮追问） |
-| `weknora_list_docs` | 列出指定知识库内的文档或 FAQ 清单（含 `knowledge_id` 与状态） |
-| `weknora_read_chunks` | 按 `knowledge_id` 读取文档完整分块，补全检索切片上下文 |
+| `weknora_list_docs` | 列出指定知识库内的文档或 FAQ 清单（含 `knowledge_id`、状态与可用标签列表） |
+| `weknora_read_chunks` | 按 `knowledge_id` 读取文档完整分块与内嵌原图，补全检索切片上下文并支持正文出图 |
+| `weknora_wiki_list` | 列出指定知识库的 Wiki 页面与摘要目录，获取 `slug` 供进一步阅读 |
+| `weknora_wiki_read` | 阅读指定 Wiki 索引页或具体页面全文，并返回双向链接（`outLinks` / `inLinks`） |
+| `weknora_graph_search` | 按实体检索知识图谱关系，或留空 `query` 拉取全库 Wiki 关系图谱概览 |
 | `weknora_save_note` | 将排障总结或 Markdown 笔记写入知识库（需开启 `allowWrite`） |
 | `weknora_import_url` | 抓取网页 URL 导入知识库（需开启 `allowWrite`） |
 
@@ -129,4 +133,4 @@ node --check index.js && node --check host.js && node --check weknora.js && node
 npm test
 ```
 
-当前包含 **24 项单元测试**，覆盖配置与 URL 校验、知识库缓存与按名称解析、多轮会话复用与 404 重建、Agent/联网/标签过滤、文档/分块/FAQ/文件上传/删除、Wiki 与知识图谱接口、只读保护拦截、SSE 断流与空闲超时、错误脱敏及加密图片代理鉴权。
+当前包含 **30 项单元测试**，覆盖配置与 URL 校验、知识库缓存与按名称解析、模式开关与快捷作用域持久化、多会话 LRU 隔离与 `--session`/404 重建、Agent/联网/标签过滤与增删改、文档批量改标/分块原图/FAQ 增删改/文件上传/删除、Wiki 页面图片密封与知识图谱接口及 Agent 工具、只读保护拦截、SSE 断流与空闲超时、错误脱敏及加密图片代理鉴权。

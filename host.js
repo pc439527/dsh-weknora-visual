@@ -10,6 +10,7 @@ const ALIAS_CREDENTIAL = 'weknora-visual/image-aliases';
 const MAX_IMAGE_ALIASES = 300;
 const SHORT_ID_RE = /^[a-f0-9]{8,16}$/;
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
+const MODE_CREDENTIAL = 'weknora-visual/mode-state';
 const MAX_TOKEN_CHARS = 6_000;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 const PRIVATE_HEADERS = {
@@ -95,6 +96,85 @@ export async function saveSettings(credentials, patch) {
     }
     saved = next;
     return { kind: 'grant', payload: next };
+  });
+  return saved;
+}
+
+export function normalizeModeState(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const knowledgeBaseIds = Array.isArray(src.knowledgeBaseIds)
+    ? [...new Set(src.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))]
+    : null;
+  const chatMode = src.chatMode === 'knowledge' || src.chatMode === 'agent' ? src.chatMode : null;
+  const agentId = typeof src.agentId === 'string' ? src.agentId.trim() : null;
+  const webSearchEnabled = typeof src.webSearchEnabled === 'boolean' ? src.webSearchEnabled : null;
+  const lastSaveKbId = typeof src.lastSaveKbId === 'string' ? src.lastSaveKbId.trim() : '';
+  return {
+    enabled: Boolean(src.enabled),
+    knowledgeBaseIds,
+    chatMode,
+    agentId,
+    webSearchEnabled,
+    lastSaveKbId,
+  };
+}
+
+export async function loadModeState(credentials) {
+  if (!credentials?.readRecord) return normalizeModeState(null);
+  try {
+    const record = await credentials.readRecord(MODE_CREDENTIAL);
+    if (record?.kind === 'grant' && record.payload && typeof record.payload === 'object') {
+      return normalizeModeState(record.payload);
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return normalizeModeState(null);
+}
+
+export async function saveModeState(credentials, patch) {
+  const input = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
+  if (!credentials?.modifyRecord) {
+    return normalizeModeState(input);
+  }
+  let saved = normalizeModeState(null);
+  await credentials.modifyRecord(MODE_CREDENTIAL, current => {
+    const prev = current?.kind === 'grant' && current.payload && typeof current.payload === 'object'
+      ? normalizeModeState(current.payload)
+      : normalizeModeState(null);
+    const next = { ...prev };
+    if (input.resetOverrides === true) {
+      next.knowledgeBaseIds = null;
+      next.chatMode = null;
+      next.agentId = null;
+      next.webSearchEnabled = null;
+    }
+    if (typeof input.enabled === 'boolean') next.enabled = input.enabled;
+    if (input.knowledgeBaseIds === null) {
+      next.knowledgeBaseIds = null;
+    } else if (Array.isArray(input.knowledgeBaseIds)) {
+      next.knowledgeBaseIds = [...new Set(input.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
+    }
+    if (input.chatMode === null || input.chatMode === '') {
+      next.chatMode = null;
+    } else if (input.chatMode === 'knowledge' || input.chatMode === 'agent') {
+      next.chatMode = input.chatMode;
+    }
+    if (input.agentId === null) {
+      next.agentId = null;
+    } else if (typeof input.agentId === 'string') {
+      next.agentId = input.agentId.trim();
+    }
+    if (input.webSearchEnabled === null) {
+      next.webSearchEnabled = null;
+    } else if (typeof input.webSearchEnabled === 'boolean') {
+      next.webSearchEnabled = input.webSearchEnabled;
+    }
+    if (typeof input.lastSaveKbId === 'string') {
+      next.lastSaveKbId = input.lastSaveKbId.trim();
+    }
+    saved = normalizeModeState(next);
+    return { kind: 'grant', payload: saved };
   });
   return saved;
 }
@@ -262,6 +342,20 @@ export async function prepareChunksResult(result, credentials, scope) {
   };
 }
 
+export async function prepareWikiPageResult(result, credentials, scope) {
+  const page = result?.page;
+  if (!page || typeof page !== 'object') return result;
+  const aliases = await buildImageAliases(page.images ?? [], credentials, scope);
+  return {
+    ...result,
+    page: {
+      ...page,
+      content: rewriteMarkdownImages(page.content, aliases),
+      images: mapImageList(page.images, aliases),
+    },
+  };
+}
+
 function admitBrowser(connection, request) {
   const admission = connection.admit({ headers: request.headers });
   if ('rejection' in admission) return admission.rejection;
@@ -390,13 +484,19 @@ export function createSettingsHandler({ connection, getPublicSettings, updateSet
   };
 }
 
-export function createModeHandler({ connection, getMode, setMode }) {
+export function createModeHandler({ connection, getMode, setMode, getModeState, updateModeState }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
     const rejected = admitBrowser(connection, request);
     if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
     try {
       if (request.method === 'GET') {
+        if (typeof getModeState === 'function') {
+          const url = new URL(request.url);
+          const includeMeta = url.searchParams.get('meta') === '1' || url.searchParams.get('meta') === 'true';
+          const state = await getModeState({ includeMeta, signal: request.signal });
+          return jsonRes({ ok: true, ...state });
+        }
         return jsonRes({ ok: true, enabled: Boolean(getMode()) });
       }
       if (request.method === 'POST') {
@@ -405,6 +505,13 @@ export function createModeHandler({ connection, getMode, setMode }) {
           body = await request.json();
         } catch {
           return jsonRes({ ok: false, error: 'Invalid JSON body' }, 400);
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return jsonRes({ ok: false, error: 'Invalid mode payload' }, 400);
+        }
+        if (typeof updateModeState === 'function') {
+          const state = await updateModeState(body);
+          return jsonRes({ ok: true, ...state });
         }
         const enabled = Boolean(body?.enabled);
         setMode(enabled);
