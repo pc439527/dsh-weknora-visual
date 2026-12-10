@@ -23,7 +23,22 @@ window.__ModuleLoader__.load({
         statusTitle: 'WeKnora Status', statusOk: 'Connected', statusErr: 'Not Ready',
         statusUrl: 'Server URL', statusAuth: 'Auth Source', statusLatency: 'Latency', statusKbs: 'Accessible Bases',
         authConfig: 'Plugin Settings (API Key)', authNone: 'Not configured',
-        statusSetupHint: 'Open Plugin Settings for WeKnora to configure baseUrl and apiKey (or set WEKNORA_API_KEY in DSH credentials).',
+        statusSetupHint: 'Open DSH Settings → WeKnora Knowledge Base to configure Server URL and API Key.',
+        settingsNav: 'WeKnora Knowledge Base',
+        settingsDesc: 'Configure your WeKnora server URL and API key. Changes take effect immediately without restarting DSH.',
+        settingsLoading: 'Loading WeKnora settings…',
+        fieldBaseUrl: 'Server URL', fieldBaseUrlHint: 'Example: https://weknora.example.com (with or without /api/v1)',
+        fieldApiKey: 'API Key', fieldApiKeyPlaceholder: 'Enter new API key (leave empty to keep current)',
+        fieldApiKeySaved: 'Configured', fieldApiKeyMissing: 'Not set', fieldClearKey: 'Clear saved key',
+        fieldApiKeyEnv: 'Fallback Credential Name', fieldApiKeyEnvHint: 'Used when direct API Key is empty (default: WEKNORA_API_KEY)',
+        fieldTenantId: 'Tenant ID (Optional)', fieldTenantIdPlaceholder: 'Optional numeric X-Tenant-ID',
+        fieldKbs: 'Default Knowledge Bases (Optional)', fieldKbsHint: 'Comma-separated IDs, or click "Test Connection" to pick from accessible bases. Leave empty for all.',
+        fieldAdvanced: 'Advanced & Timeout Settings',
+        fieldSearchCount: 'Default /weknora-search results',
+        fieldReqTimeout: 'Request timeout (ms)', fieldChatTimeout: 'Chat total timeout (ms)', fieldIdleTimeout: 'Stream idle timeout (ms)',
+        fieldStorageOrigins: 'Allowed external image HTTPS origins (comma-separated)',
+        btnSave: 'Save Settings', btnSaving: 'Saving…', btnTest: 'Test Connection & Load Bases', btnTesting: 'Testing…',
+        saveOk: 'Settings saved and applied.', testOk: 'Connected', kbSelectAll: 'Use all bases',
       },
       zh: {
         toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
@@ -41,8 +56,23 @@ window.__ModuleLoader__.load({
         kbAskAction: '提问', kbSearchAction: '检索', kbHint: '提示：可用 /weknora --kb <ID或名称> <问题> 或 /weknora-search --kb <ID或名称> <关键词> 指定知识库。',
         statusTitle: 'WeKnora 状态诊断', statusOk: '连接正常', statusErr: '未就绪',
         statusUrl: '服务地址', statusAuth: '鉴权方式', statusLatency: '响应耗时', statusKbs: '可见知识库',
-        authConfig: '插件设置（直接填写 API Key）', authNone: '未配置',
-        statusSetupHint: '请在 DSH 插件设置中填写 WeKnora 服务地址（baseUrl）和 API Key（或在 DSH 凭证管理中配置 WEKNORA_API_KEY）。',
+        authConfig: '设置页（直接填写 API Key）', authNone: '未配置',
+        statusSetupHint: '请打开 DSH「设置 → WeKnora 知识库」填写服务地址和 API Key（保存后立即生效）。',
+        settingsNav: 'WeKnora 知识库',
+        settingsDesc: '配置 WeKnora 服务地址与 API Key，保存后立即生效，无需重启 DSH。',
+        settingsLoading: '正在加载 WeKnora 设置…',
+        fieldBaseUrl: 'WeKnora 服务地址', fieldBaseUrlHint: '例如 https://weknora.example.com（末尾可带或不带 /api/v1）',
+        fieldApiKey: 'WeKnora API Key', fieldApiKeyPlaceholder: '输入新的 API Key（留空则保持当前已保存密钥）',
+        fieldApiKeySaved: '已配置', fieldApiKeyMissing: '未配置', fieldClearKey: '清除已保存密钥',
+        fieldApiKeyEnv: '备用凭证 / 环境变量名', fieldApiKeyEnvHint: '上方 API Key 留空时自动读取（默认 WEKNORA_API_KEY）',
+        fieldTenantId: '租户 ID（可选）', fieldTenantIdPlaceholder: '可选，数字格式的 X-Tenant-ID',
+        fieldKbs: '默认检索知识库（可选）', fieldKbsHint: '逗号分隔的知识库 ID，或点击下方「测试连接」后直接勾选；留空表示检索全部可见知识库。',
+        fieldAdvanced: '高级与超时设置',
+        fieldSearchCount: '/weknora-search 默认返回条数',
+        fieldReqTimeout: '普通请求超时（毫秒）', fieldChatTimeout: '问答总超时（毫秒）', fieldIdleTimeout: '流空闲超时（毫秒）',
+        fieldStorageOrigins: '外部公开图片 HTTPS 源（逗号分隔，可选）',
+        btnSave: '保存设置', btnSaving: '保存中…', btnTest: '测试连接并拉取知识库', btnTesting: '测试中…',
+        saveOk: '设置已保存并立即生效。', testOk: '连接成功', kbSelectAll: '恢复默认（全部知识库）',
       },
     };
 
@@ -111,6 +141,18 @@ window.__ModuleLoader__.load({
       @keyframes weknora-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .weknora-spinner { animation-duration: 2400ms; } }
       .weknora-elapsed { font-variant-numeric: tabular-nums; }
+      .weknora-settings { display: grid; gap: 14px; max-inline-size: 680px; color: var(--dsw-alias-label-primary); }
+      .weknora-field { display: grid; gap: 6px; }
+      .weknora-field label { font-weight: 500; font-size: 0.94em; }
+      .weknora-input { inline-size: 100%; box-sizing: border-box; padding: 7px 10px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); font: inherit; }
+      .weknora-input:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+      .weknora-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .weknora-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+      .weknora-kb-picker { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; }
+      .weknora-kb-option { display: flex; align-items: center; gap: 8px; font-size: 0.93em; cursor: pointer; }
+      .weknora-ok { color: #22c55e; }
     `;
 
     function inputReady(input, busy) {
@@ -631,6 +673,242 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function SettingsSection({ t }) {
+      const [loading, setLoading] = useState(true);
+      const [saving, setSaving] = useState(false);
+      const [testing, setTesting] = useState(false);
+      const [baseUrl, setBaseUrl] = useState('');
+      const [apiKeyInput, setApiKeyInput] = useState('');
+      const [apiKeyMeta, setApiKeyMeta] = useState({ configured: false, masked: '', directKeySet: false, authSource: 'none' });
+      const [apiKeyEnv, setApiKeyEnv] = useState('WEKNORA_API_KEY');
+      const [tenantId, setTenantId] = useState('');
+      const [kbIdsText, setKbIdsText] = useState('');
+      const [storageOriginsText, setStorageOriginsText] = useState('');
+      const [defaultSearchCount, setDefaultSearchCount] = useState(6);
+      const [requestTimeoutMs, setRequestTimeoutMs] = useState(30000);
+      const [chatTimeoutMs, setChatTimeoutMs] = useState(180000);
+      const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
+      const [statusMsg, setStatusMsg] = useState(null);
+      const [testResult, setTestResult] = useState(null);
+
+      function applyLoaded(s) {
+        setBaseUrl(s.baseUrl || '');
+        setApiKeyMeta({
+          configured: Boolean(s.apiKeyConfigured),
+          masked: s.apiKeyMasked || '',
+          directKeySet: Boolean(s.directKeySet),
+          authSource: s.authSource || 'none',
+        });
+        setApiKeyEnv(s.apiKeyEnv || 'WEKNORA_API_KEY');
+        setTenantId(s.tenantId || '');
+        setKbIdsText(Array.isArray(s.knowledgeBaseIds) ? s.knowledgeBaseIds.join(', ') : '');
+        setStorageOriginsText(Array.isArray(s.storageOrigins) ? s.storageOrigins.join(', ') : '');
+        if (typeof s.defaultSearchCount === 'number') setDefaultSearchCount(s.defaultSearchCount);
+        if (typeof s.requestTimeoutMs === 'number') setRequestTimeoutMs(s.requestTimeoutMs);
+        if (typeof s.chatTimeoutMs === 'number') setChatTimeoutMs(s.chatTimeoutMs);
+        if (typeof s.streamIdleTimeoutMs === 'number') setStreamIdleTimeoutMs(s.streamIdleTimeoutMs);
+      }
+
+      useEffect(() => {
+        let alive = true;
+        fetch('api/weknora-visual/settings', { credentials: 'same-origin' })
+          .then(res => res.json())
+          .then(data => {
+            if (!alive) return;
+            if (data?.ok && data.settings) applyLoaded(data.settings);
+            else setStatusMsg({ ok: false, text: data?.error || t('failed') });
+          })
+          .catch(err => {
+            if (alive) setStatusMsg({ ok: false, text: err?.message || t('failed') });
+          })
+          .finally(() => { if (alive) setLoading(false); });
+        return () => { alive = false; };
+      }, []);
+
+      const selectedKbSet = useMemo(() => new Set(kbIdsText.split(',').map(s => s.trim()).filter(Boolean)), [kbIdsText]);
+
+      function toggleKb(id) {
+        const next = new Set(selectedKbSet);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        setKbIdsText([...next].join(', '));
+      }
+
+      async function handleSave(clearApiKey = false) {
+        setSaving(true);
+        setStatusMsg(null);
+        try {
+          const payload = {
+            baseUrl: baseUrl.trim(),
+            apiKeyEnv: apiKeyEnv.trim() || 'WEKNORA_API_KEY',
+            tenantId: tenantId.trim(),
+            knowledgeBaseIds: kbIdsText.split(',').map(s => s.trim()).filter(Boolean),
+            storageOrigins: storageOriginsText.split(',').map(s => s.trim()).filter(Boolean),
+            defaultSearchCount: Number.parseInt(String(defaultSearchCount), 10) || 6,
+            requestTimeoutMs: Number.parseInt(String(requestTimeoutMs), 10) || 30000,
+            chatTimeoutMs: Number.parseInt(String(chatTimeoutMs), 10) || 180000,
+            streamIdleTimeoutMs: Number.parseInt(String(streamIdleTimeoutMs), 10) || 60000,
+          };
+          if (clearApiKey) payload.clearApiKey = true;
+          else if (apiKeyInput.trim()) payload.apiKey = apiKeyInput.trim();
+          const res = await fetch('api/weknora-visual/settings', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!data?.ok) {
+            setStatusMsg({ ok: false, text: data?.error || t('failed') });
+          } else {
+            applyLoaded(data.settings);
+            setApiKeyInput('');
+            setStatusMsg({ ok: true, text: t('saveOk') });
+          }
+        } catch (err) {
+          setStatusMsg({ ok: false, text: err?.message || t('failed') });
+        } finally {
+          setSaving(false);
+        }
+      }
+
+      async function handleTest() {
+        setTesting(true);
+        setTestResult(null);
+        try {
+          const res = await fetch('api/weknora-visual/test', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              baseUrl: baseUrl.trim(),
+              apiKey: apiKeyInput.trim() || undefined,
+              apiKeyEnv: apiKeyEnv.trim() || undefined,
+              tenantId: tenantId.trim(),
+            }),
+          });
+          const data = await res.json();
+          setTestResult(data);
+        } catch (err) {
+          setTestResult({ ok: false, error: err?.message || t('failed') });
+        } finally {
+          setTesting(false);
+        }
+      }
+
+      if (loading) {
+        return h('div', { className: 'weknora-settings' },
+          h('p', { className: 'weknora-caption' }, t('settingsLoading')));
+      }
+
+      return h('div', { className: 'weknora-settings' },
+        h('p', { className: 'weknora-caption' }, t('settingsDesc')),
+        h('div', { className: 'weknora-field' },
+          h('label', null, t('fieldBaseUrl')),
+          h('input', {
+            className: 'weknora-input', type: 'url', value: baseUrl,
+            placeholder: 'https://weknora.example.com/api/v1',
+            onChange: e => setBaseUrl(e.target.value),
+          }),
+          h('span', { className: 'weknora-caption' }, t('fieldBaseUrlHint')),
+        ),
+        h('div', { className: 'weknora-field' },
+          h('div', { className: 'weknora-row' },
+            h('label', null, t('fieldApiKey')),
+            h('span', { className: `weknora-badge ${apiKeyMeta.configured ? 'weknora-badge-ok' : 'weknora-badge-err'}` },
+              apiKeyMeta.configured ? `${t('fieldApiKeySaved')} (${apiKeyMeta.masked})` : t('fieldApiKeyMissing')),
+            apiKeyMeta.directKeySet && h('button', {
+              type: 'button', className: 'weknora-button weknora-button-sm', disabled: saving,
+              onClick: () => handleSave(true),
+            }, t('fieldClearKey')),
+          ),
+          h('input', {
+            className: 'weknora-input', type: 'password', autoComplete: 'off',
+            value: apiKeyInput, placeholder: t('fieldApiKeyPlaceholder'),
+            onChange: e => setApiKeyInput(e.target.value),
+          }),
+        ),
+        h('div', { className: 'weknora-grid-2' },
+          h('div', { className: 'weknora-field' },
+            h('label', null, t('fieldApiKeyEnv')),
+            h('input', {
+              className: 'weknora-input', type: 'text', value: apiKeyEnv,
+              onChange: e => setApiKeyEnv(e.target.value),
+            }),
+            h('span', { className: 'weknora-caption' }, t('fieldApiKeyEnvHint')),
+          ),
+          h('div', { className: 'weknora-field' },
+            h('label', null, t('fieldTenantId')),
+            h('input', {
+              className: 'weknora-input', type: 'text', value: tenantId,
+              placeholder: t('fieldTenantIdPlaceholder'),
+              onChange: e => setTenantId(e.target.value),
+            }),
+          ),
+        ),
+        h('div', { className: 'weknora-field' },
+          h('label', null, t('fieldKbs')),
+          h('input', {
+            className: 'weknora-input', type: 'text', value: kbIdsText,
+            placeholder: 'kb-id-1, kb-id-2',
+            onChange: e => setKbIdsText(e.target.value),
+          }),
+          h('span', { className: 'weknora-caption' }, t('fieldKbsHint')),
+        ),
+        testResult?.ok && Array.isArray(testResult.knowledgeBases) && testResult.knowledgeBases.length > 0 && h('div', { className: 'weknora-kb-picker' },
+          h('div', { className: 'weknora-row' },
+            h('strong', null, `${t('testOk')} · ${testResult.latencyMs ?? 0} ms · ${testResult.knowledgeBases.length} ${t('statusKbs')}`),
+            selectedKbSet.size > 0 && h('button', {
+              type: 'button', className: 'weknora-button weknora-button-sm',
+              onClick: () => setKbIdsText(''),
+            }, t('kbSelectAll')),
+          ),
+          ...testResult.knowledgeBases.map(kb => h('label', { key: kb.id, className: 'weknora-kb-option' },
+            h('input', {
+              type: 'checkbox',
+              checked: selectedKbSet.has(kb.id),
+              onChange: () => toggleKb(kb.id),
+            }),
+            h('span', null, kb.name),
+            h('code', { className: 'weknora-caption' }, kb.id),
+          )),
+        ),
+        testResult && !testResult.ok && h('p', { className: 'weknora-error', role: 'alert' }, testResult.error || t('failed')),
+        h('details', null,
+          h('summary', null, t('fieldAdvanced')),
+          h('div', { className: 'weknora-grid-2', style: { marginTop: '10px' } },
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldSearchCount')),
+              h('input', { className: 'weknora-input', type: 'number', min: 1, max: 20, value: defaultSearchCount, onChange: e => setDefaultSearchCount(e.target.value) }),
+            ),
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldReqTimeout')),
+              h('input', { className: 'weknora-input', type: 'number', min: 1000, max: 120000, value: requestTimeoutMs, onChange: e => setRequestTimeoutMs(e.target.value) }),
+            ),
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldChatTimeout')),
+              h('input', { className: 'weknora-input', type: 'number', min: 5000, max: 900000, value: chatTimeoutMs, onChange: e => setChatTimeoutMs(e.target.value) }),
+            ),
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldIdleTimeout')),
+              h('input', { className: 'weknora-input', type: 'number', min: 5000, max: 300000, value: streamIdleTimeoutMs, onChange: e => setStreamIdleTimeoutMs(e.target.value) }),
+            ),
+          ),
+          h('div', { className: 'weknora-field', style: { marginTop: '10px' } },
+            h('label', null, t('fieldStorageOrigins')),
+            h('input', { className: 'weknora-input', type: 'text', value: storageOriginsText, placeholder: 'https://cdn.example.com', onChange: e => setStorageOriginsText(e.target.value) }),
+          ),
+        ),
+        h('div', { className: 'weknora-row' },
+          h('button', { type: 'button', className: 'weknora-button', disabled: saving, onClick: () => handleSave(false) },
+            saving ? t('btnSaving') : t('btnSave')),
+          h('button', { type: 'button', className: 'weknora-button', disabled: testing, onClick: handleTest },
+            testing ? t('btnTesting') : t('btnTest')),
+          statusMsg && h('span', { className: statusMsg.ok ? 'weknora-ok' : 'weknora-error', role: 'status' }, statusMsg.text),
+        ),
+      );
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -641,6 +919,14 @@ window.__ModuleLoader__.load({
           document.head.append(tag);
           return () => tag.remove();
         }, 'weknora: client styles');
+        const bound = ctx.locale.bind(locale);
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'weknora-visual',
+          order: 45,
+          label: () => bound('settingsNav'),
+          locale,
+        }, SettingsSection));
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left', id: 'weknora-visual', locale,
         }, ComposerToggle));

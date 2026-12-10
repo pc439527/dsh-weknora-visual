@@ -1,8 +1,21 @@
 import { createHash } from 'node:crypto';
 import Schema from '@deepseek-ai/schemastery';
-import { createImageHandler, IMAGE_ROUTE, prepareResult, prepareSearchResult } from './host.js';
+import {
+  createImageHandler,
+  createSettingsHandler,
+  createTestHandler,
+  IMAGE_ROUTE,
+  loadSavedSettings,
+  maskSecret,
+  prepareResult,
+  prepareSearchResult,
+  saveSettings,
+  SETTINGS_ROUTE,
+  TEST_ROUTE,
+} from './host.js';
 import { createWeknoraClient, normalizeBaseUrl, WeknoraError } from './weknora.js';
 
+export const name = 'weknora-visual';
 export const inject = ['commands', 'connection', 'credentials', 'tools'];
 
 export const Config = Schema.object({
@@ -14,9 +27,9 @@ export const Config = Schema.object({
   knowledgeBaseIds: Schema.array(Schema.string()).default([]).description('可选：限定默认检索的知识库 ID 列表；留空则使用当前 Key 可见的全部知识库'),
   storageOrigins: Schema.array(Schema.string()).default([]).description('可选：允许加载外部公开图片的 HTTPS 源地址列表'),
   defaultSearchCount: Schema.number().step(1).min(1).max(20).default(6).description('纯检索（/weknora-search）默认返回切片数'),
-  requestTimeoutMs: Schema.number().step(1_000).min(1_000).max(120_000).default(30_000).description('普通接口请求超时（毫秒）'),
-  chatTimeoutMs: Schema.number().step(1_000).min(5_000).max(900_000).default(180_000).description('知识库问答总超时（毫秒）'),
-  streamIdleTimeoutMs: Schema.number().step(1_000).min(5_000).max(300_000).default(60_000).description('问答流无新数据空闲超时（毫秒）'),
+  requestTimeoutMs: Schema.number().step(1).min(1_000).max(120_000).default(30_000).description('普通接口请求超时（毫秒）'),
+  chatTimeoutMs: Schema.number().step(1).min(5_000).max(900_000).default(180_000).description('知识库问答总超时（毫秒）'),
+  streamIdleTimeoutMs: Schema.number().step(1).min(5_000).max(300_000).default(60_000).description('问答流无新数据空闲超时（毫秒）'),
 });
 
 const TOOL_ASK_OUTPUT = {
@@ -77,8 +90,8 @@ const TOOL_KBS_OUTPUT = {
 };
 
 const ERRORS = {
-  MISSING_BASE_URL: '尚未配置 WeKnora 服务地址（baseUrl）。请前往插件设置填写后重试。',
-  MISSING_CREDENTIAL: '尚未配置 WeKnora API Key。请在插件设置中直接填写 API Key，或在 DSH 凭证管理中配置对应凭证后重试。',
+  MISSING_BASE_URL: '尚未配置 WeKnora 服务地址（baseUrl）。请打开 DSH「设置 → WeKnora 知识库」填写后重试。',
+  MISSING_CREDENTIAL: '尚未配置 WeKnora API Key。请打开 DSH「设置 → WeKnora 知识库」填写 API Key，或在 DSH 凭证管理中配置 WEKNORA_API_KEY。',
   INVALID_CONFIG: 'WeKnora 配置无效，请检查服务地址、租户 ID 或外部图片源配置。',
   INVALID_QUERY: '请输入要查询的问题或关键词。',
   UNAUTHORIZED_KNOWLEDGE_BASE: '指定的知识库不存在，或当前 API Key 无权访问。可先运行 /weknora-kbs 查看可用知识库。',
@@ -94,7 +107,7 @@ const ERRORS = {
 function messageFor(error, signal) {
   if (signal?.aborted) return ERRORS.CANCELLED;
   if (error instanceof WeknoraError) {
-    if (error.status === 401) return 'WeKnora 拒绝了当前 API Key（401），请检查插件设置中的密钥。';
+    if (error.status === 401) return 'WeKnora 拒绝了当前 API Key（401），请检查设置中的密钥。';
     if (error.status === 403) return 'WeKnora 拒绝访问（403），请检查该 Key 是否具有检索与问答权限。';
     if (error.status === 429) return 'WeKnora 请求频率受限（429），请稍后再试。';
     const base = ERRORS[error.code] ?? 'WeKnora 请求失败。';
@@ -148,66 +161,201 @@ function summarizeKb(row, configuredSet) {
   };
 }
 
+function safeNormalizeUrl(value) {
+  if (!value) return '';
+  try {
+    return normalizeBaseUrl(value);
+  } catch {
+    return '';
+  }
+}
+
 export function apply(ctx, config) {
-  const directKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
-  const keyFingerprint = directKey
-    ? `direct:${createHash('sha256').update(directKey).digest('hex').slice(0, 16)}`
-    : `env:${config.apiKeyEnv}`;
-  const scope = JSON.stringify([
-    'weknora-visual-image-v2',
-    config.baseUrl ? (() => { try { return normalizeBaseUrl(config.baseUrl); } catch { return ''; } })() : '',
-    config.tenantId ?? '',
-    keyFingerprint,
-    [...(config.knowledgeBaseIds ?? [])].sort(),
-    [...(config.storageOrigins ?? [])].sort(),
-  ]);
-
+  let savedOverrides = null;
   let cachedClient = null;
-  let cachedApiKey = null;
+  let cachedClientKey = '';
 
-  const resolveApiKey = async () => {
-    if (directKey) return { value: directKey, source: 'config' };
-    const credential = await ctx.credentials.resolve(config.apiKeyEnv);
-    if (credential?.value) return { value: credential.value, source: `credential:${config.apiKeyEnv}` };
+  const loadOverrides = async () => {
+    if (savedOverrides === null) {
+      savedOverrides = await loadSavedSettings(ctx.credentials);
+    }
+    return savedOverrides;
+  };
+
+  const getEffectiveConfig = async () => {
+    const saved = await loadOverrides();
+    return {
+      baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : (config.baseUrl ?? ''),
+      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : (config.apiKey ?? ''),
+      apiKeyEnv: typeof saved.apiKeyEnv === 'string' && saved.apiKeyEnv ? saved.apiKeyEnv : (config.apiKeyEnv || 'WEKNORA_API_KEY'),
+      tenantId: typeof saved.tenantId === 'string' ? saved.tenantId : (config.tenantId ?? ''),
+      knowledgeBaseIds: Array.isArray(saved.knowledgeBaseIds) ? saved.knowledgeBaseIds : (config.knowledgeBaseIds ?? []),
+      storageOrigins: Array.isArray(saved.storageOrigins) ? saved.storageOrigins : (config.storageOrigins ?? []),
+      defaultSearchCount: saved.defaultSearchCount ?? config.defaultSearchCount ?? 6,
+      requestTimeoutMs: saved.requestTimeoutMs ?? config.requestTimeoutMs ?? 30_000,
+      chatTimeoutMs: saved.chatTimeoutMs ?? config.chatTimeoutMs ?? 180_000,
+      streamIdleTimeoutMs: saved.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? 60_000,
+    };
+  };
+
+  const resolveApiKey = async (effective) => {
+    const direct = typeof effective.apiKey === 'string' ? effective.apiKey.trim() : '';
+    if (direct) return { value: direct, source: 'config' };
+    const credential = await ctx.credentials.resolve(effective.apiKeyEnv);
+    if (credential?.value) return { value: credential.value, source: `credential:${effective.apiKeyEnv}` };
     return { value: '', source: 'none' };
   };
 
+  const computeScope = async () => {
+    const effective = await getEffectiveConfig();
+    const direct = typeof effective.apiKey === 'string' ? effective.apiKey.trim() : '';
+    const keyFingerprint = direct
+      ? `direct:${createHash('sha256').update(direct).digest('hex').slice(0, 16)}`
+      : `env:${effective.apiKeyEnv}`;
+    return JSON.stringify([
+      'weknora-visual-image-v2',
+      safeNormalizeUrl(effective.baseUrl),
+      effective.tenantId ?? '',
+      keyFingerprint,
+      [...(effective.knowledgeBaseIds ?? [])].sort(),
+      [...(effective.storageOrigins ?? [])].sort(),
+    ]);
+  };
+
   const makeClient = async () => {
-    if (!config.baseUrl || !config.baseUrl.trim()) throw new WeknoraError('MISSING_BASE_URL');
-    const { value: apiKey } = await resolveApiKey();
+    const effective = await getEffectiveConfig();
+    if (!effective.baseUrl || !effective.baseUrl.trim()) throw new WeknoraError('MISSING_BASE_URL');
+    const { value: apiKey } = await resolveApiKey(effective);
     if (!apiKey) throw new WeknoraError('MISSING_CREDENTIAL');
-    if (cachedClient && cachedApiKey === apiKey) return cachedClient;
-    cachedClient = createWeknoraClient({ ...config, apiKey });
-    cachedApiKey = apiKey;
+    const cacheKey = JSON.stringify([
+      effective.baseUrl,
+      createHash('sha256').update(apiKey).digest('hex').slice(0, 16),
+      effective.tenantId,
+      effective.knowledgeBaseIds,
+      effective.storageOrigins,
+      effective.requestTimeoutMs,
+      effective.chatTimeoutMs,
+      effective.streamIdleTimeoutMs,
+    ]);
+    if (cachedClient && cachedClientKey === cacheKey) return cachedClient;
+    cachedClient = createWeknoraClient({ ...effective, apiKey });
+    cachedClientKey = cacheKey;
     return cachedClient;
+  };
+
+  const getPublicSettings = async () => {
+    const effective = await getEffectiveConfig();
+    const keyInfo = await resolveApiKey(effective);
+    return {
+      baseUrl: effective.baseUrl,
+      apiKeyConfigured: Boolean(keyInfo.value),
+      apiKeyMasked: maskSecret(keyInfo.value),
+      directKeySet: Boolean(effective.apiKey && effective.apiKey.trim()),
+      authSource: keyInfo.source,
+      apiKeyEnv: effective.apiKeyEnv,
+      tenantId: effective.tenantId,
+      knowledgeBaseIds: effective.knowledgeBaseIds,
+      storageOrigins: effective.storageOrigins,
+      defaultSearchCount: effective.defaultSearchCount,
+      requestTimeoutMs: effective.requestTimeoutMs,
+      chatTimeoutMs: effective.chatTimeoutMs,
+      streamIdleTimeoutMs: effective.streamIdleTimeoutMs,
+    };
+  };
+
+  const updateSettings = async (patch) => {
+    if (typeof patch.baseUrl === 'string' && patch.baseUrl.trim()) {
+      normalizeBaseUrl(patch.baseUrl.trim());
+    }
+    savedOverrides = await saveSettings(ctx.credentials, patch);
+    cachedClient = null;
+    cachedClientKey = '';
+    return getPublicSettings();
+  };
+
+  const testConnection = async (draft = {}, signal) => {
+    const effective = await getEffectiveConfig();
+    const merged = {
+      ...effective,
+      baseUrl: typeof draft.baseUrl === 'string' && draft.baseUrl.trim() ? draft.baseUrl.trim() : effective.baseUrl,
+      apiKey: typeof draft.apiKey === 'string' && draft.apiKey.trim() ? draft.apiKey.trim() : effective.apiKey,
+      apiKeyEnv: typeof draft.apiKeyEnv === 'string' && draft.apiKeyEnv.trim() ? draft.apiKeyEnv.trim() : effective.apiKeyEnv,
+      tenantId: typeof draft.tenantId === 'string' ? draft.tenantId.trim() : effective.tenantId,
+    };
+    if (!merged.baseUrl || !merged.baseUrl.trim()) {
+      return { ok: false, error: ERRORS.MISSING_BASE_URL };
+    }
+    const keyInfo = await resolveApiKey(merged);
+    if (!keyInfo.value) {
+      return { ok: false, error: ERRORS.MISSING_CREDENTIAL };
+    }
+    try {
+      const tempClient = createWeknoraClient({ ...merged, apiKey: keyInfo.value, knowledgeBaseIds: [] });
+      const status = await tempClient.checkConnection(signal);
+      const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
+      return {
+        ok: true,
+        baseUrl: status.baseUrl,
+        latencyMs: status.latencyMs,
+        knowledgeBases: status.knowledgeBases.map(row => summarizeKb(row, configuredSet)),
+      };
+    } catch (error) {
+      return { ok: false, error: messageFor(error, signal) };
+    }
   };
 
   const ask = async (question, signal, options = {}) => {
     if (typeof question !== 'string' || !question.trim()) throw new WeknoraError('INVALID_QUERY');
     const client = await makeClient();
     const result = await client.ask(question, signal, options);
-    return prepareResult(result, ctx.credentials, scope);
+    return prepareResult(result, ctx.credentials, await computeScope());
   };
 
   const search = async (query, signal, options = {}) => {
     if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY');
+    const effective = await getEffectiveConfig();
     const client = await makeClient();
     const result = await client.search(query, signal, {
-      matchCount: config.defaultSearchCount,
+      matchCount: effective.defaultSearchCount,
       ...options,
     });
-    return prepareSearchResult(result, ctx.credentials, scope);
+    return prepareSearchResult(result, ctx.credentials, await computeScope());
   };
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: IMAGE_ROUTE,
     methods: ['GET'],
     requestBody: 'buffered',
-    fetch: createImageHandler({ connection: ctx.connection, credentials: ctx.credentials, scope, makeClient }),
+    fetch: createImageHandler({ connection: ctx.connection, credentials: ctx.credentials, getScope: computeScope, makeClient }),
   }), 'WeKnora image route');
 
-  ctx.effect(() => ctx.commands.register({
-    definitionId: '@local/dsh-weknora-visual',
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: SETTINGS_ROUTE,
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: createSettingsHandler({ connection: ctx.connection, getPublicSettings, updateSettings }),
+  }), 'WeKnora settings route');
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: TEST_ROUTE,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: createTestHandler({ connection: ctx.connection, testConnection }),
+  }), 'WeKnora test route');
+
+  const safeRegisterCommand = (definition, label) => {
+    ctx.effect(() => {
+      try {
+        return ctx.commands.register(definition);
+      } catch (error) {
+        ctx.logger?.warn?.(`[dsh-weknora-visual] failed to register /${definition.name}: ${error?.message ?? error}`);
+        return undefined;
+      }
+    }, label);
+  };
+
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/weknora',
     name: 'weknora',
     description: '向 WeKnora 知识库提问并展示图文回答（支持 --kb <ID或名称> 指定知识库）',
     input: { hint: '[--kb <知识库>] <问题>' },
@@ -219,10 +367,10 @@ export function apply(ctx, config) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
     },
-  }), 'WeKnora ask command');
+  }, 'WeKnora ask command');
 
-  ctx.effect(() => ctx.commands.register({
-    definitionId: '@local/dsh-weknora-visual',
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/weknora-search',
     name: 'weknora-search',
     description: '快速检索 WeKnora 知识库原文切片与配图（不走慢速生成）',
     input: { hint: '[--kb <知识库>] [--top <数量>] <关键词>' },
@@ -234,23 +382,24 @@ export function apply(ctx, config) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
     },
-  }), 'WeKnora search command');
+  }, 'WeKnora search command');
 
-  ctx.effect(() => ctx.commands.register({
-    definitionId: '@local/dsh-weknora-visual',
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/weknora-kbs',
     name: 'weknora-kbs',
     description: '列出当前 WeKnora API Key 可访问的所有知识库',
     async handler({ signal }) {
       try {
+        const effective = await getEffectiveConfig();
         const client = await makeClient();
         const rows = await client.listKnowledgeBases(signal, { force: true });
-        const configuredSet = new Set(config.knowledgeBaseIds ?? []);
+        const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
         return {
           kind: 'success',
           text: JSON.stringify({
             version: 1,
             kind: 'kbs',
-            configuredIds: config.knowledgeBaseIds ?? [],
+            configuredIds: effective.knowledgeBaseIds ?? [],
             knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
           }),
         };
@@ -258,21 +407,22 @@ export function apply(ctx, config) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
     },
-  }), 'WeKnora list knowledge bases command');
+  }, 'WeKnora list knowledge bases command');
 
-  ctx.effect(() => ctx.commands.register({
-    definitionId: '@local/dsh-weknora-visual',
+  safeRegisterCommand({
+    definitionId: '@local/dsh-weknora-visual/weknora-status',
     name: 'weknora-status',
     description: '检查 WeKnora 插件配置、鉴权状态与服务器连通性',
     async handler({ signal }) {
-      const configuredBaseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
-      const keyInfo = await resolveApiKey();
+      const effective = await getEffectiveConfig();
+      const configuredBaseUrl = typeof effective.baseUrl === 'string' ? effective.baseUrl.trim() : '';
+      const keyInfo = await resolveApiKey(effective);
       const basePayload = {
         version: 1,
         kind: 'status',
         baseUrl: configuredBaseUrl,
         authSource: keyInfo.source,
-        configuredKbCount: (config.knowledgeBaseIds ?? []).length,
+        configuredKbCount: (effective.knowledgeBaseIds ?? []).length,
       };
       if (!configuredBaseUrl) {
         return { kind: 'success', text: JSON.stringify({ ...basePayload, ok: false, error: ERRORS.MISSING_BASE_URL }) };
@@ -304,7 +454,7 @@ export function apply(ctx, config) {
         };
       }
     },
-  }), 'WeKnora status command');
+  }, 'WeKnora status command');
 
   ctx.effect(() => ctx.tools.register({
     name: 'weknora_list_kbs',
@@ -322,7 +472,7 @@ export function apply(ctx, config) {
         return [{ type: 'text', text: lines.join('\n') }];
       },
     },
-    timeoutMs: config.requestTimeoutMs + 5_000,
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
     isConcurrencySafe: () => true,
     async execute(_args, { signal }) {
       try {
@@ -374,7 +524,7 @@ export function apply(ctx, config) {
         return [{ type: 'text', text: blocks.join('\n\n---\n\n') }];
       },
     },
-    timeoutMs: config.requestTimeoutMs * 2 + 5_000,
+    timeoutMs: (config.requestTimeoutMs ?? 30_000) * 2 + 5_000,
     isConcurrencySafe: () => true,
     async execute(args, { signal }) {
       try {
@@ -423,7 +573,7 @@ export function apply(ctx, config) {
         return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}` }];
       },
     },
-    timeoutMs: config.chatTimeoutMs + 2 * config.requestTimeoutMs + 5_000,
+    timeoutMs: (config.chatTimeoutMs ?? 180_000) + 2 * (config.requestTimeoutMs ?? 30_000) + 5_000,
     isConcurrencySafe: () => true,
     async execute(args, { signal }) {
       try {

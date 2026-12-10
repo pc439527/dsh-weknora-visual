@@ -1,7 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export const IMAGE_ROUTE = '/api/weknora-visual/image';
+export const SETTINGS_ROUTE = '/api/weknora-visual/settings';
+export const TEST_ROUTE = '/api/weknora-visual/test';
 const MEDIA_CREDENTIAL = 'weknora-visual/image-tokens';
+const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
 const MAX_TOKEN_CHARS = 6_000;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 const PRIVATE_HEADERS = {
@@ -11,8 +14,73 @@ const PRIVATE_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
 };
+const JSON_HEADERS = {
+  ...PRIVATE_HEADERS,
+  'Content-Type': 'application/json; charset=utf-8',
+};
 
 const MD_IMAGE_PATTERN = /(?<!\\)!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>\r\n]+)>|((?:\\.|\([^()\s]*\)|[^()\s\\])+))(\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?\s*\)/g;
+
+export function maskSecret(secret) {
+  if (typeof secret !== 'string' || !secret.trim()) return '';
+  const trimmed = secret.trim();
+  if (trimmed.length <= 8) return '••••••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+export async function loadSavedSettings(credentials) {
+  if (!credentials?.readRecord) return {};
+  try {
+    const record = await credentials.readRecord(SETTINGS_CREDENTIAL);
+    if (record?.kind === 'grant' && record.payload && typeof record.payload === 'object') {
+      return { ...record.payload };
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return {};
+}
+
+export async function saveSettings(credentials, patch) {
+  let saved = {};
+  await credentials.modifyRecord(SETTINGS_CREDENTIAL, current => {
+    const prev = current?.kind === 'grant' && current.payload && typeof current.payload === 'object'
+      ? current.payload
+      : {};
+    const next = { ...prev };
+    if (typeof patch.baseUrl === 'string') next.baseUrl = patch.baseUrl.trim();
+    if (patch.clearApiKey === true) {
+      next.apiKey = '';
+    } else if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) {
+      next.apiKey = patch.apiKey.trim();
+    }
+    if (typeof patch.apiKeyEnv === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(patch.apiKeyEnv.trim())) {
+      next.apiKeyEnv = patch.apiKeyEnv.trim();
+    }
+    if (typeof patch.tenantId === 'string') next.tenantId = patch.tenantId.trim();
+    if (Array.isArray(patch.knowledgeBaseIds)) {
+      next.knowledgeBaseIds = [...new Set(patch.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
+    }
+    if (Array.isArray(patch.storageOrigins)) {
+      next.storageOrigins = [...new Set(patch.storageOrigins.map(s => String(s).trim()).filter(Boolean))];
+    }
+    if (Number.isInteger(patch.defaultSearchCount) && patch.defaultSearchCount >= 1 && patch.defaultSearchCount <= 20) {
+      next.defaultSearchCount = patch.defaultSearchCount;
+    }
+    if (Number.isInteger(patch.requestTimeoutMs) && patch.requestTimeoutMs >= 1_000 && patch.requestTimeoutMs <= 120_000) {
+      next.requestTimeoutMs = patch.requestTimeoutMs;
+    }
+    if (Number.isInteger(patch.chatTimeoutMs) && patch.chatTimeoutMs >= 5_000 && patch.chatTimeoutMs <= 900_000) {
+      next.chatTimeoutMs = patch.chatTimeoutMs;
+    }
+    if (Number.isInteger(patch.streamIdleTimeoutMs) && patch.streamIdleTimeoutMs >= 5_000 && patch.streamIdleTimeoutMs <= 300_000) {
+      next.streamIdleTimeoutMs = patch.streamIdleTimeoutMs;
+    }
+    saved = next;
+    return { kind: 'grant', payload: next };
+  });
+  return saved;
+}
 
 export async function mediaKey(credentials, create = false) {
   const readKey = record => {
@@ -65,11 +133,6 @@ function sealableImage(locator) {
   }
 }
 
-// WeKnora embeds inline citation markers in the answer stream as HTML-like tags:
-//   <kb doc="..." chunk_id="..." kb_id="..." />   (self-closing, document chunk)
-//   <ref id="chunk...">...</ref>                  (paired, chunk reference)
-// Some models also emit <think>...</think> reasoning blocks into answer text.
-// Strip these cleanly while avoiding stray double spaces.
 export function stripCitationMarkup(text) {
   if (typeof text !== 'string') return text;
   return text
@@ -163,16 +226,23 @@ export async function prepareSearchResult(result, credentials, scope) {
   };
 }
 
-export function createImageHandler({ connection, credentials, scope, makeClient }) {
+function admitBrowser(connection, request) {
+  const admission = connection.admit({ headers: request.headers });
+  if ('rejection' in admission) return admission.rejection;
+  if (admission.peer !== connection.browserPeer) return 403;
+  return null;
+}
+
+export function createImageHandler({ connection, credentials, scope, getScope, makeClient }) {
   const fail = status => new Response(null, { status, headers: PRIVATE_HEADERS });
   return async request => {
-    const admission = connection.admit({ headers: request.headers });
-    if ('rejection' in admission) return fail(admission.rejection);
-    if (admission.peer !== connection.browserPeer) return fail(403);
+    const rejected = admitBrowser(connection, request);
+    if (rejected) return fail(rejected);
     const token = new URL(request.url).searchParams.get('token');
     if (!token || token.length > MAX_TOKEN_CHARS) return fail(404);
     try {
-      const locator = openImage(await mediaKey(credentials), scope, token);
+      const activeScope = typeof getScope === 'function' ? await getScope() : scope;
+      const locator = openImage(await mediaKey(credentials), activeScope, token);
       if (!locator) return fail(404);
       const client = await makeClient();
       const image = await client.fetchImage(locator, request.signal);
@@ -185,6 +255,56 @@ export function createImageHandler({ connection, credentials, scope, makeClient 
         return fail(error.status);
       }
       return fail(502);
+    }
+  };
+}
+
+export function createSettingsHandler({ connection, getPublicSettings, updateSettings }) {
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+  return async request => {
+    const rejected = admitBrowser(connection, request);
+    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    try {
+      if (request.method === 'GET') {
+        return jsonRes({ ok: true, settings: await getPublicSettings() });
+      }
+      if (request.method === 'POST') {
+        let patch;
+        try {
+          patch = await request.json();
+        } catch {
+          return jsonRes({ ok: false, error: 'Invalid JSON body' }, 400);
+        }
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+          return jsonRes({ ok: false, error: 'Invalid settings payload' }, 400);
+        }
+        const settings = await updateSettings(patch);
+        return jsonRes({ ok: true, settings });
+      }
+      return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
+    } catch (error) {
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Failed to handle settings' }, 400);
+    }
+  };
+}
+
+export function createTestHandler({ connection, testConnection }) {
+  const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+  return async request => {
+    const rejected = admitBrowser(connection, request);
+    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    try {
+      let draft = {};
+      try {
+        const parsed = await request.json();
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) draft = parsed;
+      } catch {
+        // empty body is allowed; tests current saved config
+      }
+      const result = await testConnection(draft, request.signal);
+      return jsonRes(result, 200);
+    } catch (error) {
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Connection test failed' }, 200);
     }
   };
 }

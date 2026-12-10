@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-weknora-visual",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "WeKnora knowledge base answers with inline images in DeepSeek Harness",
   "type": "module",
@@ -18,7 +18,11 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   }
 }
