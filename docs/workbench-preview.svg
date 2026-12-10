@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" role="img" aria-label="WeKnora Knowledge Base Workbench Preview">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111318"/>
+      <stop offset="100%" stop-color="#181b22"/>
+    </linearGradient>
+    <linearGradient id="greenBtn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#16a34a"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1120" height="620" rx="16" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="1119" height="619" rx="16" fill="none" stroke="#2a2f3a"/>
+
+  <!-- Left Sidebar -->
+  <rect x="0" y="0" width="215" height="620" rx="16" fill="#1b1e26"/>
+  <rect x="200" y="0" width="15" height="620" fill="#1b1e26"/>
+  <line x1="215" y1="0" x2="215" y2="620" stroke="#2a2f3a"/>
+
+  <!-- Window dots -->
+  <circle cx="24" cy="24" r="6" fill="#ef4444"/>
+  <circle cx="44" cy="24" r="6" fill="#f59e0b"/>
+  <circle cx="64" cy="24" r="6" fill="#22c55e"/>
+
+  <!-- Brand -->
+  <text x="24" y="66" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="700">deepseek</text>
+  <rect x="102" y="52" width="60" height="19" rx="4" fill="#272c38" stroke="#3b4252"/>
+  <text x="110" y="65" fill="#cbd5e1" font-family="monospace" font-size="10" font-weight="600">HARNESS</text>
+
+  <!-- New chat button -->
+  <rect x="18" y="84" width="179" height="32" rx="8" fill="#272c38" stroke="#363d4d"/>
+  <text x="76" y="104" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12.5">+ 新会话</text>
+
+  <!-- Sidebar nav items -->
+  <g font-family="-apple-system, sans-serif" font-size="13" fill="#94a3b8">
+    <text x="28" y="146">插件</text>
+    <text x="28" y="176">插件市场</text>
+    <text x="28" y="206">技能</text>
+    <text x="28" y="236">自动化任务</text>
+    <text x="28" y="266">作品</text>
+  </g>
+
+  <!-- Active WeKnora KB item -->
+  <rect x="12" y="280" width="191" height="34" rx="8" fill="#24312a" stroke="#22c55e" stroke-opacity="0.45"/>
+  <text x="28" y="302" fill="#4ade80" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">WeKnora 知识库</text>
+
+  <g font-family="-apple-system, sans-serif" font-size="13" fill="#94a3b8">
+    <text x="28" y="338">系统监控</text>
+    <text x="28" y="368">重启应用</text>
+  </g>
+
+  <!-- Top Bar -->
+  <line x1="215" y1="58" x2="1120" y2="58" stroke="#2a2f3a"/>
+  <text x="240" y="35" fill="#f1f5f9" font-family="-apple-system, sans-serif" font-size="15" font-weight="600">知识库</text>
+  <text x="294" y="35" fill="#64748b" font-family="-apple-system, sans-serif" font-size="15">›</text>
+
+  <!-- KB selector -->
+  <rect x="310" y="16" width="142" height="30" rx="8" fill="#20242e" stroke="#333947"/>
+  <text x="324" y="35" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="13" font-weight="500">运维知识库 (9)  ▾</text>
+
+  <!-- 3 Tabs: 文档 / Wiki / 图谱 -->
+  <rect x="468" y="16" width="56" height="30" rx="8" fill="#172e21" stroke="#22c55e" stroke-opacity="0.55"/>
+  <text x="483" y="35" fill="#4ade80" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">文档</text>
+
+  <rect x="530" y="16" width="56" height="30" rx="8" fill="transparent"/>
+  <text x="544" y="35" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">Wiki</text>
+
+  <rect x="592" y="16" width="56" height="30" rx="8" fill="transparent"/>
+  <text x="607" y="35" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="13">图谱</text>
+
+  <!-- Top right buttons -->
+  <rect x="928" y="16" width="106" height="30" rx="8" fill="#20242e" stroke="#333947"/>
+  <text x="944" y="35" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12.5">+ 新建知识库</text>
+  <rect x="1042" y="16" width="56" height="30" rx="8" fill="#20242e" stroke="#333947"/>
+  <text x="1057" y="35" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12.5">刷新</text>
+
+  <!-- Toolbar -->
+  <text x="240" y="92" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="14" font-weight="600">运维知识库</text>
+  <text x="320" y="92" fill="#64748b" font-family="-apple-system, sans-serif" font-size="12.5">9 个文档</text>
+
+  <!-- Search + Add Document -->
+  <rect x="752" y="72" width="224" height="32" rx="8" fill="#20242e" stroke="#333947"/>
+  <text x="768" y="92" fill="#64748b" font-family="-apple-system, sans-serif" font-size="12.5">搜索文档名称…</text>
+  <rect x="986" y="72" width="112" height="32" rx="8" fill="url(#greenBtn)"/>
+  <text x="1008" y="92" fill="#ffffff" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">+ 添加文档</text>
+
+  <!-- Table Header -->
+  <line x1="240" y1="120" x2="1098" y2="120" stroke="#2a2f3a"/>
+  <g font-family="-apple-system, sans-serif" font-size="12" fill="#64748b">
+    <text x="248" y="142">文件名</text>
+    <text x="690" y="142">标签</text>
+    <text x="810" y="142">状态</text>
+    <text x="958" y="142">操作</text>
+  </g>
+  <line x1="240" y1="154" x2="1098" y2="154" stroke="#2a2f3a"/>
+
+  <!-- Row 1 (Active) -->
+  <rect x="240" y="155" width="858" height="60" fill="#182620"/>
+  <rect x="248" y="169" width="34" height="32" rx="6" fill="#1c2738" stroke="#3b82f6" stroke-opacity="0.5"/>
+  <text x="253" y="189" fill="#60a5fa" font-family="monospace" font-size="9.5" font-weight="700">DOCX</text>
+  <text x="294" y="182" fill="#f1f5f9" font-family="-apple-system, sans-serif" font-size="13.5" font-weight="500">核心系统架构与扩容建议报告.docx</text>
+  <text x="294" y="201" fill="#64748b" font-family="-apple-system, sans-serif" font-size="11.5">上传 · 370.3 KB · 26-12-11 01:15</text>
+  <rect x="690" y="175" width="54" height="22" rx="11" fill="#20242e" stroke="#333947"/>
+  <text x="703" y="190" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">架构</text>
+  <circle cx="816" cy="186" r="3.5" fill="#22c55e"/>
+  <text x="826" y="190" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="12.5">已完成</text>
+  <rect x="954" y="173" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="965" y="189" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="11.5">预览</text>
+  <rect x="1010" y="173" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="1021" y="189" fill="#f87171" font-family="-apple-system, sans-serif" font-size="11.5">删除</text>
+  <line x1="240" y1="215" x2="1098" y2="215" stroke="#2a2f3a"/>
+
+  <!-- Row 2 -->
+  <rect x="248" y="229" width="34" height="32" rx="6" fill="#2b1b20" stroke="#ef4444" stroke-opacity="0.5"/>
+  <text x="255" y="249" fill="#f87171" font-family="monospace" font-size="10" font-weight="700">PDF</text>
+  <text x="294" y="242" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="13.5" font-weight="500">生产环境运维手册与拓扑图.pdf</text>
+  <text x="294" y="261" fill="#64748b" font-family="-apple-system, sans-serif" font-size="11.5">上传 · 1.8 MB · 26-12-10 23:46</text>
+  <rect x="690" y="235" width="54" height="22" rx="11" fill="#20242e" stroke="#333947"/>
+  <text x="703" y="250" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">运维</text>
+  <circle cx="816" cy="246" r="3.5" fill="#22c55e"/>
+  <text x="826" y="250" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="12.5">已完成</text>
+  <rect x="954" y="233" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="965" y="249" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="11.5">预览</text>
+  <rect x="1010" y="233" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="1021" y="249" fill="#f87171" font-family="-apple-system, sans-serif" font-size="11.5">删除</text>
+  <line x1="240" y1="275" x2="1098" y2="275" stroke="#2a2f3a"/>
+
+  <!-- Row 3 -->
+  <rect x="248" y="289" width="34" height="32" rx="6" fill="#172c21" stroke="#22c55e" stroke-opacity="0.5"/>
+  <text x="252" y="309" fill="#4ade80" font-family="monospace" font-size="9.5" font-weight="700">XLSX</text>
+  <text x="294" y="302" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="13.5" font-weight="500">应用运维交接信息卡与端口台账.xlsx</text>
+  <text x="294" y="321" fill="#64748b" font-family="-apple-system, sans-serif" font-size="11.5">上传 · 59.7 KB · 26-12-10 23:28</text>
+  <rect x="690" y="295" width="54" height="22" rx="11" fill="#20242e" stroke="#333947"/>
+  <text x="703" y="310" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">交接</text>
+  <circle cx="816" cy="306" r="3.5" fill="#22c55e"/>
+  <text x="826" y="310" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="12.5">已完成</text>
+  <rect x="954" y="293" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="965" y="309" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="11.5">预览</text>
+  <rect x="1010" y="293" width="48" height="24" rx="6" fill="#20242e" stroke="#333947"/>
+  <text x="1021" y="309" fill="#f87171" font-family="-apple-system, sans-serif" font-size="11.5">删除</text>
+  <line x1="240" y1="335" x2="1098" y2="335" stroke="#2a2f3a"/>
+
+  <!-- Bottom Split Preview Cards: Wiki & Knowledge Graph -->
+  <!-- Left Card: Document / Wiki Preview -->
+  <rect x="240" y="358" width="430" height="236" rx="12" fill="#1d212b" stroke="#2e3545" filter="url(#shadow)"/>
+  <text x="260" y="386" fill="#4ade80" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">Wiki 目录树 &amp; 全文 Markdown 预览</text>
+  <rect x="572" y="370" width="80" height="22" rx="6" fill="#252b38" stroke="#363e52"/>
+  <text x="583" y="385" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">下载原文件</text>
+  <line x1="258" y1="402" x2="652" y2="402" stroke="#2d3444"/>
+  <!-- Mini Wiki Tree -->
+  <g font-family="-apple-system, sans-serif" font-size="12">
+    <rect x="258" y="414" width="122" height="24" rx="5" fill="#172e21"/>
+    <text x="268" y="430" fill="#4ade80" font-weight="600">Wiki 索引</text>
+    <text x="264" y="458" fill="#cbd5e1">▾ 服务架构 (12)</text>
+    <text x="278" y="480" fill="#94a3b8">核心数据库</text>
+    <text x="278" y="502" fill="#94a3b8">传输路径</text>
+    <text x="264" y="528" fill="#cbd5e1">▸ 运维规范 (18)</text>
+    <text x="264" y="552" fill="#cbd5e1">▸ 文档摘要 (9)</text>
+  </g>
+  <line x1="392" y1="412" x2="392" y2="578" stroke="#2d3444"/>
+  <!-- Mini Wiki Reader -->
+  <g font-family="-apple-system, sans-serif">
+    <text x="408" y="430" fill="#f8fafc" font-size="14" font-weight="700">Wiki Index</text>
+    <text x="408" y="454" fill="#cbd5e1" font-size="11.5">自动汇总文档摘要、实体与概念</text>
+    <text x="408" y="474" fill="#cbd5e1" font-size="11.5">页面，支持点击 [[双向链接]]</text>
+    <text x="408" y="494" fill="#4ade80" font-size="11.5" text-decoration="underline">→ 核心系统架构与扩容建议</text>
+    <text x="408" y="514" fill="#4ade80" font-size="11.5" text-decoration="underline">→ 生产环境运维手册与拓扑图</text>
+    <rect x="408" y="534" width="66" height="22" rx="11" fill="#252b38" stroke="#363e52"/>
+    <text x="419" y="549" fill="#94a3b8" font-size="10.5">关联页面</text>
+    <rect x="482" y="534" width="66" height="22" rx="11" fill="#252b38" stroke="#363e52"/>
+    <text x="493" y="549" fill="#94a3b8" font-size="10.5">反向链接</text>
+  </g>
+
+  <!-- Right Card: Interactive Knowledge Graph -->
+  <rect x="688" y="358" width="410" height="236" rx="12" fill="#1d212b" stroke="#2e3545" filter="url(#shadow)"/>
+  <text x="708" y="386" fill="#60a5fa" font-family="-apple-system, sans-serif" font-size="13" font-weight="600">交互式 SVG 知识图谱 &amp; 实体检索</text>
+  <line x1="706" y1="402" x2="1080" y2="402" stroke="#2d3444"/>
+
+  <!-- Graph edges -->
+  <g stroke="#475569" stroke-width="1.4" stroke-opacity="0.7">
+    <line x1="890" y1="490" x2="780" y2="445"/>
+    <line x1="890" y1="490" x2="800" y2="545"/>
+    <line x1="890" y1="490" x2="985" y2="442"/>
+    <line x1="890" y1="490" x2="1015" y2="525"/>
+    <line x1="890" y1="490" x2="905" y2="560"/>
+    <line x1="780" y1="445" x2="800" y2="545"/>
+    <line x1="985" y1="442" x2="1015" y2="525"/>
+  </g>
+  <line x1="890" y1="490" x2="985" y2="442" stroke="#22c55e" stroke-width="2.2"/>
+
+  <!-- Graph nodes -->
+  <circle cx="890" cy="490" r="14" fill="#22c55e" stroke="#ffffff" stroke-width="2"/>
+  <text x="890" y="518" text-anchor="middle" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">Wiki Index</text>
+
+  <circle cx="780" cy="445" r="10" fill="#3b82f6"/>
+  <text x="780" y="468" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="10.5">架构摘要</text>
+
+  <circle cx="800" cy="545" r="9" fill="#14b8a6"/>
+  <text x="800" y="567" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="10.5">数据库集群</text>
+
+  <circle cx="985" cy="442" r="11" fill="#a855f7"/>
+  <text x="985" y="466" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="10.5">传输路径</text>
+
+  <circle cx="1015" cy="525" r="9" fill="#14b8a6"/>
+  <text x="1015" y="547" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="10.5">运维节点</text>
+
+  <circle cx="905" cy="560" r="8" fill="#3b82f6"/>
+  <text x="905" y="580" text-anchor="middle" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="10">拓扑图</text>
+</svg>

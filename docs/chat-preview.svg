@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" role="img" aria-label="WeKnora Visual Chat and Inline Image Preview">
+  <defs>
+    <linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#111318"/>
+      <stop offset="100%" stop-color="#171a21"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1120" height="440" rx="16" fill="url(#cbg)"/>
+  <rect x="0.5" y="0.5" width="1119" height="439" rx="16" fill="none" stroke="#2a2f3a"/>
+
+  <!-- Answer Card -->
+  <rect x="28" y="24" width="1064" height="296" rx="12" fill="#1a1e27" stroke="#2c3342"/>
+
+  <!-- Card Header -->
+  <text x="48" y="54" fill="#f8fafc" font-family="-apple-system, sans-serif" font-size="15" font-weight="700">WeKnora</text>
+  <rect x="122" y="38" width="46" height="22" rx="11" fill="#232936" stroke="#363e52"/>
+  <text x="133" y="53" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">RAG</text>
+  <rect x="176" y="38" width="52" height="22" rx="11" fill="#172e21" stroke="#22c55e" stroke-opacity="0.5"/>
+  <text x="190" y="53" fill="#4ade80" font-family="-apple-system, sans-serif" font-size="11">联网</text>
+  <rect x="236" y="38" width="84" height="22" rx="11" fill="#232936" stroke="#363e52"/>
+  <text x="249" y="53" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="11">运维知识库</text>
+  <rect x="328" y="38" width="54" height="22" rx="11" fill="#232936" stroke="#363e52"/>
+  <text x="340" y="53" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11">#架构</text>
+
+  <!-- Left Content: Markdown + Table -->
+  <text x="48" y="88" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="13.5" font-weight="600">核心系统传输路径与节点说明</text>
+  <text x="48" y="112" fill="#cbd5e1" font-family="-apple-system, sans-serif" font-size="12.5">根据知识库《生产环境运维手册》，标准传输路线为 DEV → QAS → PRD：</text>
+
+  <!-- Mini Table -->
+  <rect x="48" y="128" width="540" height="96" rx="8" fill="#151820" stroke="#2b3140"/>
+  <rect x="48" y="128" width="540" height="30" rx="8" fill="#212633"/>
+  <g font-family="-apple-system, sans-serif" font-size="12" fill="#cbd5e1" font-weight="600">
+    <text x="64" y="147">环境</text>
+    <text x="190" y="147">系统标识</text>
+    <text x="340" y="147">职责说明</text>
+  </g>
+  <line x1="48" y1="158" x2="588" y2="158" stroke="#2b3140"/>
+  <g font-family="-apple-system, sans-serif" font-size="12" fill="#94a3b8">
+    <text x="64" y="180">开发环境</text>
+    <text x="190" y="180" fill="#60a5fa">DS4-100</text>
+    <text x="340" y="180">配置变更与请求释放起点</text>
+  </g>
+  <line x1="48" y1="191" x2="588" y2="191" stroke="#2b3140"/>
+  <g font-family="-apple-system, sans-serif" font-size="12" fill="#94a3b8">
+    <text x="64" y="213">生产环境</text>
+    <text x="190" y="213" fill="#4ade80">PS4-800</text>
+    <text x="340" y="213">审批后定时导入生产集群</text>
+  </g>
+
+  <!-- Right Content: Inline Diagram Card -->
+  <rect x="618" y="76" width="450" height="178" rx="10" fill="#151820" stroke="#2e3648"/>
+  <text x="636" y="100" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11.5">正文内嵌知识库原图（AES-256-GCM 代理鉴权 · 点击放大）</text>
+  <!-- Diagram inside -->
+  <rect x="646" y="124" width="96" height="44" rx="8" fill="#1e293b" stroke="#3b82f6"/>
+  <text x="694" y="150" text-anchor="middle" fill="#93c5fd" font-family="monospace" font-size="12" font-weight="700">DEV</text>
+  <line x1="742" y1="146" x2="790" y2="146" stroke="#22c55e" stroke-width="2"/>
+  <polygon points="790,141 798,146 790,151" fill="#22c55e"/>
+  <rect x="800" y="124" width="96" height="44" rx="8" fill="#1e293b" stroke="#f59e0b"/>
+  <text x="848" y="150" text-anchor="middle" fill="#fcd34d" font-family="monospace" font-size="12" font-weight="700">QAS</text>
+  <line x1="896" y1="146" x2="944" y2="146" stroke="#22c55e" stroke-width="2"/>
+  <polygon points="944,141 952,146 944,151" fill="#22c55e"/>
+  <rect x="954" y="124" width="96" height="44" rx="8" fill="#172e21" stroke="#22c55e"/>
+  <text x="1002" y="150" text-anchor="middle" fill="#4ade80" font-family="monospace" font-size="12" font-weight="700">PRD</text>
+  <text x="646" y="206" fill="#64748b" font-family="-apple-system, sans-serif" font-size="11">图 1：系统传输路径架构图（支持 weknora-image 正文高清渲染）</text>
+
+  <!-- Card Footer Actions -->
+  <line x1="48" y1="268" x2="1068" y2="268" stroke="#2a2f3a"/>
+  <rect x="48" y="280" width="84" height="26" rx="6" fill="#232936" stroke="#363e52"/>
+  <text x="63" y="297" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12">继续追问</text>
+  <rect x="140" y="280" width="84" height="26" rx="6" fill="#232936" stroke="#363e52"/>
+  <text x="155" y="297" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12">新开会话</text>
+  <rect x="232" y="280" width="108" height="26" rx="6" fill="#232936" stroke="#363e52"/>
+  <text x="247" y="297" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="12">参考资料 (3) ▾</text>
+
+  <!-- Composer Bar -->
+  <rect x="28" y="338" width="1064" height="78" rx="14" fill="#1c2029" stroke="#303747"/>
+  <text x="50" y="366" fill="#64748b" font-family="-apple-system, sans-serif" font-size="13">发消息或输入 /weknora 进行多轮追问…</text>
+  <!-- WeKnora Toggle ON -->
+  <rect x="48" y="378" width="106" height="26" rx="8" fill="#172e21" stroke="#22c55e" stroke-opacity="0.7"/>
+  <text x="64" y="395" fill="#e2e8f0" font-family="-apple-system, sans-serif" font-size="12" font-weight="600">WeKnora</text>
+  <circle cx="136" cy="391" r="3.5" fill="#22c55e"/>
+  <text x="168" y="395" fill="#94a3b8" font-family="-apple-system, sans-serif" font-size="11.5">一键开启/关闭知识库模式（关闭时零工具注入，不干扰普通对话）</text>
+</svg>
