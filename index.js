@@ -48,6 +48,7 @@ const TOOL_IMAGE_ITEM = {
     source: { type: 'string' },
     alt: { type: 'string' },
     path: { type: 'string' },
+    shortId: { type: 'string' },
     shortUrl: { type: 'string' },
     title: { type: 'string' },
   },
@@ -605,6 +606,30 @@ export function apply(ctx, config) {
             const raw = await client.listChunks(knowledgeId, signal, { kbId, page, pageSize });
             return prepareChunksResult(raw, ctx.credentials, await computeScope());
           }
+          if (action === 'wiki-pages') {
+            const kbId = params.get('kbId') || '';
+            const keyword = params.get('keyword') || '';
+            const pageType = params.get('pageType') || '';
+            return client.listWikiPages(kbId, signal, { keyword, pageType });
+          }
+          if (action === 'wiki-index') {
+            const kbId = params.get('kbId') || '';
+            return client.getWikiIndex(kbId, signal);
+          }
+          if (action === 'wiki-page') {
+            const kbId = params.get('kbId') || '';
+            const slug = params.get('slug') || '';
+            return client.getWikiPage(kbId, slug, signal);
+          }
+          if (action === 'wiki-graph') {
+            const kbId = params.get('kbId') || '';
+            return client.getWikiGraph(kbId, signal);
+          }
+          if (action === 'graph-search') {
+            const kbId = params.get('kbId') || '';
+            const query = params.get('query') || '';
+            return client.searchGraph(kbId, query, signal);
+          }
           throw new Error('Unknown workbench action.');
         },
         async download(params, signal) {
@@ -946,12 +971,11 @@ export function apply(ctx, config) {
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
             return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${item.excerpt}`;
           });
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortUrl || img?.path) : [];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortId) : [];
           const imageNote = imgs.length > 0
-            ? `\n\n[知识库原图（请在正文对应段落中直接使用以下 Markdown 图片语法嵌入展示，实现图文并茂，切勿改动 URL）：]\n${imgs.map((img, i) => {
-              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\[\]\r\n]/g, ' ').trim().slice(0, 60);
-              const url = img.shortUrl || `/${img.path}`;
-              return `- ![${label}](${url})`;
+            ? `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法（会被系统屏蔽显示无法预览），严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
+              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
+              return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
             }).join('\n')}`
             : '';
           return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${imageNote}` }];
@@ -1052,12 +1076,11 @@ export function apply(ctx, config) {
           const sources = value.sources.length ? `\n\nSources:\n${value.sources.map(title => `- ${title}`).join('\n')}` : '';
           const state = value.noMatch ? 'WeKnora returned no matching source.\n' : '';
           const truncated = value.truncated ? '\n\nWeKnora returned a shortened answer.' : '';
-          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortUrl || img?.path) : [];
+          const imgs = Array.isArray(value.images) ? value.images.filter(img => img?.shortId) : [];
           const imageNote = imgs.length > 0
-            ? `\n\n[知识库原图（请在正文对应段落中直接使用以下 Markdown 图片语法嵌入展示，实现图文并茂，切勿改动 URL）：]\n${imgs.map((img, i) => {
-              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\[\]\r\n]/g, ' ').trim().slice(0, 60);
-              const url = img.shortUrl || `/${img.path}`;
-              return `- ![${label}](${url})`;
+            ? `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法，严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
+              const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
+              return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
             }).join('\n')}`
             : '';
           return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${imageNote}` }];

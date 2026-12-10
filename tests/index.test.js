@@ -138,7 +138,7 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   const sampleSearchValue = {
     query: 'ss4',
     results: [{ title: 'SS4 手册', excerpt: '传输路径', knowledgeBase: 'PC9527', score: 0.91, imageCount: 1 }],
-    images: [{ source: 'weknora-image-1', alt: '传输关系图', path: 'api/weknora-visual/image?token=abc123', shortUrl: '/api/weknora-visual/image?id=a1b2c3d4', title: 'SS4 手册' }],
+    images: [{ source: 'weknora-image-1', alt: '传输关系图', path: 'api/weknora-visual/image?token=abc123', shortId: 'a1b2c3d4', shortUrl: '/api/weknora-visual/image?id=a1b2c3d4', title: 'SS4 手册' }],
   };
   const searchMeta = searchTool.output.presentationMeta({ query: 'ss4' }, sampleSearchValue);
   assert.equal(searchMeta.kind, 'weknora_search');
@@ -146,7 +146,7 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   assert.equal(searchMeta.images.length, 1);
   assert.equal(searchMeta.images[0].path, 'api/weknora-visual/image?token=abc123');
   const renderedSearch = searchTool.output.render({ query: 'ss4' }, sampleSearchValue);
-  assert.match(renderedSearch[0].text, /!\[传输关系图\]\(\/api\/weknora-visual\/image\?id=a1b2c3d4\)/);
+  assert.match(renderedSearch[0].text, /```weknora-image\nweknora-image:a1b2c3d4 \| 传输关系图\n```/);
 
   const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
   assert.equal(saveCmdRes.kind, 'error');

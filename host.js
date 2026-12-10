@@ -288,6 +288,7 @@ export async function registerShortImageUrls(credentials, images) {
       memoryImageAliases.set(shortId, token);
       entries.push([shortId, token]);
     }
+    img.shortId = shortId;
     img.shortUrl = `${IMAGE_ROUTE}?id=${shortId}`;
   }
   if (entries.length > 0 && credentials?.modifyRecord) {
