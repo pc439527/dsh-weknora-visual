@@ -581,9 +581,22 @@ window.__ModuleLoader__.load({
       return /^\s*\/weknora(?=\s|$)[ \t]?/u.exec(draft);
     }
 
+    function readSessionSnapshot(session) {
+      if (!session || typeof session !== 'object') return '';
+      const id = session.id || session.sessionId || session.conversationId || '';
+      const count = Array.isArray(session.messages)
+        ? session.messages.length
+        : (Array.isArray(session.nodes)
+          ? session.nodes.length
+          : (Array.isArray(session.turns) ? session.turns.length : -1));
+      return `${id}|${count}`;
+    }
+
     function ComposerToggle(props) {
       const { t } = props;
-      const session = typeof props?.useSession === 'function' ? props.useSession() : (props?.session ?? null);
+      const sessionSnap = typeof props?.useSession === 'function'
+        ? props.useSession(readSessionSnapshot)
+        : readSessionSnapshot(props?.session);
       const [enabled, setEnabled] = useState(false);
       const [webSearchAvailable, setWebSearchAvailable] = useState(false);
       const [overrides, setOverrides] = useState({ knowledgeBaseIds: null, chatMode: null, agentId: null, webSearchEnabled: null });
@@ -625,16 +638,14 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const sessionId = session?.id || session?.sessionId || session?.conversationId || props?.conversationId || '';
+      const [rawSessionId, rawMsgCount] = String(sessionSnap || '').split('|');
+      const sessionId = rawSessionId || props?.conversationId || '';
+      const msgCount = rawMsgCount !== undefined && rawMsgCount !== '' ? Number(rawMsgCount) : -1;
       const locationKey = typeof window !== 'undefined'
         ? `${window.location.pathname}${window.location.search}${window.location.hash}`
         : 'default';
       const sessionMarker = sessionId ? `s:${sessionId}` : `u:${locationKey}`;
-      const isEmptyNewConversation = !session
-        ? true
-        : (Array.isArray(session.messages)
-          ? session.messages.length === 0
-          : (Array.isArray(session.nodes) ? session.nodes.length === 0 : !sessionId));
+      const isEmptyNewConversation = msgCount === 0 || (msgCount < 0 && !sessionId);
 
       useEffect(() => {
         if (isEmptyNewConversation && sessionMarker !== lastConvSessionMarker) {
