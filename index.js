@@ -475,6 +475,7 @@ export function apply(ctx, config) {
   const sessionsByConversation = new Map();
   let modeState = normalizeModeState(null);
   let modeStateLoaded = false;
+  let cachedCapabilities = undefined;
   let disposed = false;
   let activeToolDisposers = [];
 
@@ -613,7 +614,12 @@ export function apply(ctx, config) {
     savedOverrides = await saveSettings(ctx.credentials, patch);
     cachedClient = null;
     cachedClientKey = '';
+    cachedCapabilities = undefined;
     sessionsByConversation.clear();
+    if (patch.webSearchEnabled === false) {
+      modeState = await saveModeState(ctx.credentials, { webSearchEnabled: null });
+      modeStateLoaded = true;
+    }
     return getPublicSettings();
   };
 
@@ -952,9 +958,37 @@ export function apply(ctx, config) {
     const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
     const effectiveChatMode = state.chatMode ?? effective.defaultChatMode;
     const effectiveAgentId = state.agentId !== null ? state.agentId : effective.defaultAgentId;
-    const effectiveWebSearch = state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled;
+    let knowledgeBases = [];
+    let agents = [];
+    if (includeMeta) {
+      try {
+        const client = await makeClient();
+        const [kbRows, agentRows, capRows] = await Promise.allSettled([
+          client.listKnowledgeBases(signal),
+          client.listAgents(signal),
+          client.getCapabilities(signal),
+        ]);
+        const selectedSet = new Set(effectiveKbs ?? []);
+        if (kbRows.status === 'fulfilled') {
+          knowledgeBases = kbRows.value.map(row => summarizeKb(row, selectedSet));
+        }
+        if (agentRows.status === 'fulfilled') {
+          agents = agentRows.value;
+        }
+        if (capRows.status === 'fulfilled') {
+          cachedCapabilities = capRows.value;
+        }
+      } catch {
+        // tolerate unconfigured or offline WeKnora when opening popover
+      }
+    }
+    const webSearchAvailable = Boolean(effective.webSearchEnabled) && cachedCapabilities?.webSearch !== false;
+    const effectiveWebSearch = webSearchAvailable
+      ? (state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled)
+      : false;
     const payload = {
       enabled: state.enabled,
+      webSearchAvailable,
       overrides: {
         knowledgeBaseIds: state.knowledgeBaseIds,
         chatMode: state.chatMode,
@@ -970,26 +1004,9 @@ export function apply(ctx, config) {
       lastSaveKbId: state.lastSaveKbId || '',
     };
     if (includeMeta) {
-      let knowledgeBases = [];
-      let agents = [];
-      try {
-        const client = await makeClient();
-        const [kbRows, agentRows] = await Promise.allSettled([
-          client.listKnowledgeBases(signal),
-          client.listAgents(signal),
-        ]);
-        const selectedSet = new Set(effectiveKbs ?? []);
-        if (kbRows.status === 'fulfilled') {
-          knowledgeBases = kbRows.value.map(row => summarizeKb(row, selectedSet));
-        }
-        if (agentRows.status === 'fulfilled') {
-          agents = agentRows.value;
-        }
-      } catch {
-        // tolerate unconfigured or offline WeKnora when opening popover
-      }
       payload.knowledgeBases = knowledgeBases;
       payload.agents = agents;
+      payload.capabilities = cachedCapabilities ?? null;
     }
     return payload;
   };

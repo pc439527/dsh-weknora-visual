@@ -363,3 +363,105 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     globalThis.fetch = origFetch;
   }
 });
+
+test('hides web search in mode payload when disabled in settings or unsupported by server capabilities', async () => {
+  const registeredRoutes = new Map();
+  const records = new Map();
+  const browserPeer = {};
+  const ctx = {
+    effect(fn) { return fn(); },
+    credentials: {
+      async resolve() { return undefined; },
+      async readRecord(key) { return records.get(key); },
+      async modifyRecord(key, mutate) {
+        const next = mutate(records.get(key));
+        if (next !== undefined) records.set(key, next);
+      },
+    },
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+      fetch: { register(route) { registeredRoutes.set(route.path, route); } },
+    },
+    commands: { register() {} },
+    tools: { register() { return () => {}; } },
+  };
+
+  let serverWebSearch = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({ success: true, data: [{ id: 'kb-1', name: 'Ops KB', type: 'document' }] });
+    }
+    if (u.pathname.endsWith('/agents')) {
+      return Response.json({ success: true, data: [] });
+    }
+    if (u.pathname.endsWith('/system/capabilities')) {
+      return Response.json({ success: true, data: { web_search: serverWebSearch } });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key', webSearchEnabled: false }));
+    const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+    const settingsFetch = registeredRoutes.get('/api/weknora-visual/settings').fetch;
+
+    // Disabled in settings -> webSearchAvailable is false.
+    const m1 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?meta=1', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(m1.webSearchAvailable, false);
+    assert.equal(m1.effective.webSearchEnabled, false);
+
+    // Enabled in settings, but backend capabilities reports web_search=false -> still false.
+    await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ webSearchEnabled: true }),
+    }));
+    const m2 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?meta=1', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(m2.webSearchAvailable, false);
+    assert.equal(m2.effective.webSearchEnabled, false);
+
+    // Subsequent non-meta call retains cached capability state.
+    const m2Cached = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(m2Cached.webSearchAvailable, false);
+
+    // Backend enables web_search=true -> webSearchAvailable becomes true after meta refresh.
+    serverWebSearch = true;
+    const m3 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?meta=1', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(m3.webSearchAvailable, true);
+    assert.equal(m3.effective.webSearchEnabled, true);
+
+    // Turning off webSearchEnabled in settings clears any popover override and hides it again.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ webSearchEnabled: true }),
+    }));
+    await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ webSearchEnabled: false }),
+    }));
+    const m4 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(m4.webSearchAvailable, false);
+    assert.equal(m4.overrides.webSearchEnabled, null);
+    assert.equal(m4.effective.webSearchEnabled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

@@ -447,17 +447,23 @@ window.__ModuleLoader__.load({
       .weknora-toggle-meta { font-size: 11px; color: #22c55e; font-weight: 500; }
       .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60; width: 290px; max-inline-size: 86vw;
         padding: 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
-        background: var(--dsw-alias-background-primary, #16181d); color: var(--dsw-alias-label-primary);
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); display: grid; gap: 10px; }
-      .weknora-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .weknora-popover-list { max-block-size: 150px; overflow: auto; display: grid; gap: 4px;
-        padding: 4px 0; border-block: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-popover-item { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
-      .weknora-popover-item:hover { background: var(--dsw-alias-markdown-code-block); }
+        background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-layer, var(--dsw-alias-bg-base, var(--dsw-alias-markdown-code-block))));
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06); display: grid; gap: 10px; }
+      .weknora-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        color: var(--dsw-alias-label-primary); }
+      .weknora-popover-list { max-block-size: 150px; overflow: auto; display: grid; gap: 2px;
+        padding: 6px 0; border-block: 1px solid var(--dsw-alias-border-l1); }
+      .weknora-popover-item { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
+        padding: 4px 6px; border-radius: 6px; color: var(--dsw-alias-label-primary); transition: background-color 120ms; }
+      .weknora-popover-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
+      .weknora-popover-item input[type="checkbox"] { accent-color: #16a34a; margin: 0; flex: none; cursor: pointer; }
       .weknora-popover-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-popover-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .weknora-popover-seg .weknora-button.is-active { border-color: color-mix(in srgb, #22c55e 55%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #22c55e 14%, transparent); color: #22c55e; font-weight: 500; }
+      .weknora-popover-seg .weknora-button:hover:not(:disabled):not(.is-active) {
+        background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
+      .weknora-popover-seg .weknora-button.is-active { border-color: color-mix(in srgb, #16a34a 55%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, #16a34a 12%, transparent); color: #16a34a; font-weight: 500; }
       .weknora-inline-save { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1);
         border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); }
       .weknora-wb-batchbar { margin: 0 20px 10px; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -486,6 +492,7 @@ window.__ModuleLoader__.load({
 
     function ComposerToggle({ t }) {
       const [enabled, setEnabled] = useState(false);
+      const [webSearchAvailable, setWebSearchAvailable] = useState(false);
       const [overrides, setOverrides] = useState({ knowledgeBaseIds: null, chatMode: null, agentId: null, webSearchEnabled: null });
       const [effective, setEffective] = useState({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
       const [kbs, setKbs] = useState([]);
@@ -498,6 +505,7 @@ window.__ModuleLoader__.load({
       function applyPayload(data) {
         if (!data?.ok) return;
         setEnabled(Boolean(data.enabled));
+        if (typeof data.webSearchAvailable === 'boolean') setWebSearchAvailable(data.webSearchAvailable);
         if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
         if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
@@ -568,7 +576,7 @@ window.__ModuleLoader__.load({
         (Array.isArray(overrides.knowledgeBaseIds) && overrides.knowledgeBaseIds.length > 0)
         || overrides.chatMode !== null
         || (overrides.agentId !== null && overrides.agentId !== '')
-        || overrides.webSearchEnabled !== null,
+        || (webSearchAvailable && overrides.webSearchEnabled !== null),
       );
 
       function toggleKb(kbId) {
@@ -583,7 +591,7 @@ window.__ModuleLoader__.load({
       if (enabled) {
         if (activeKbIds.length > 0) summaryParts.push(`${activeKbIds.length}${t('popoverKbUnit')}`);
         if (effective.chatMode === 'agent') summaryParts.push(t('modeAgent'));
-        if (effective.webSearchEnabled) summaryParts.push(t('webSearchBadge'));
+        if (webSearchAvailable && effective.webSearchEnabled) summaryParts.push(t('webSearchBadge'));
       }
 
       return h('div', { className: 'weknora-toggle-group', ref: rootRef },
@@ -674,7 +682,7 @@ window.__ModuleLoader__.load({
             h('option', { value: '' }, 'Default'),
             agents.map(ag => h('option', { key: ag.id, value: ag.id }, ag.name || ag.id))),
           ),
-          h('label', { className: 'weknora-popover-item' },
+          webSearchAvailable && h('label', { className: 'weknora-popover-item' },
             h('input', {
               type: 'checkbox',
               checked: Boolean(effective.webSearchEnabled),
