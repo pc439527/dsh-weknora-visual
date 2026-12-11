@@ -11,6 +11,25 @@ const MAX_IMAGE_ALIASES = 300;
 const SHORT_ID_RE = /^[a-f0-9]{8,16}$/;
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
 const MODE_CREDENTIAL = 'weknora-visual/mode-state';
+
+export const DEFAULT_WORKBENCH_ACTIONS = Object.freeze({
+  createKb: false,
+  addDoc: true,
+  manageTags: true,
+  download: false,
+  delete: false,
+});
+
+export function normalizeWorkbenchActions(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    createKb: typeof src.createKb === 'boolean' ? src.createKb : DEFAULT_WORKBENCH_ACTIONS.createKb,
+    addDoc: typeof src.addDoc === 'boolean' ? src.addDoc : DEFAULT_WORKBENCH_ACTIONS.addDoc,
+    manageTags: typeof src.manageTags === 'boolean' ? src.manageTags : DEFAULT_WORKBENCH_ACTIONS.manageTags,
+    download: typeof src.download === 'boolean' ? src.download : DEFAULT_WORKBENCH_ACTIONS.download,
+    delete: typeof src.delete === 'boolean' ? src.delete : DEFAULT_WORKBENCH_ACTIONS.delete,
+  };
+}
 const MAX_TOKEN_CHARS = 6_000;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 const PRIVATE_HEADERS = {
@@ -93,6 +112,12 @@ export async function saveSettings(credentials, patch) {
     }
     if (typeof patch.allowWrite === 'boolean') {
       next.allowWrite = patch.allowWrite;
+    }
+    if (patch.workbenchActions && typeof patch.workbenchActions === 'object') {
+      next.workbenchActions = normalizeWorkbenchActions({
+        ...(prev.workbenchActions && typeof prev.workbenchActions === 'object' ? prev.workbenchActions : {}),
+        ...patch.workbenchActions,
+      });
     }
     saved = next;
     return { kind: 'grant', payload: next };

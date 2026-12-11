@@ -12,6 +12,7 @@ import {
   maskSecret,
   MODE_ROUTE,
   normalizeModeState,
+  normalizeWorkbenchActions,
   prepareChunksResult,
   prepareResult,
   prepareSearchResult,
@@ -532,6 +533,7 @@ export function apply(ctx, config) {
       defaultAgentId: typeof saved.defaultAgentId === 'string' ? saved.defaultAgentId : (config.defaultAgentId ?? ''),
       webSearchEnabled: typeof saved.webSearchEnabled === 'boolean' ? saved.webSearchEnabled : Boolean(config.webSearchEnabled),
       allowWrite: typeof saved.allowWrite === 'boolean' ? saved.allowWrite : Boolean(config.allowWrite),
+      workbenchActions: normalizeWorkbenchActions(saved.workbenchActions),
       requestTimeoutMs: saved.requestTimeoutMs ?? config.requestTimeoutMs ?? 30_000,
       chatTimeoutMs: saved.chatTimeoutMs ?? config.chatTimeoutMs ?? 180_000,
       streamIdleTimeoutMs: saved.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? 60_000,
@@ -601,6 +603,7 @@ export function apply(ctx, config) {
       defaultAgentId: effective.defaultAgentId,
       webSearchEnabled: effective.webSearchEnabled,
       allowWrite: effective.allowWrite,
+      workbenchActions: effective.workbenchActions,
       requestTimeoutMs: effective.requestTimeoutMs,
       chatTimeoutMs: effective.chatTimeoutMs,
       streamIdleTimeoutMs: effective.streamIdleTimeoutMs,
@@ -786,7 +789,10 @@ export function apply(ctx, config) {
             const effective = await getEffectiveConfig();
             const rows = await client.listKnowledgeBases(signal, { force: true });
             const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
-            return { knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)) };
+            return {
+              knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
+              workbenchActions: effective.workbenchActions,
+            };
           }
           if (action === 'docs') {
             const kbId = params.get('kbId') || '';
