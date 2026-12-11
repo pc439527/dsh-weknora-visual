@@ -4,6 +4,8 @@ import {
   createImageHandler,
   createModeHandler,
   loadModeState,
+  loadModeStore,
+  MAX_MODE_SESSIONS,
   mediaKey,
   openImage,
   prepareResult,
@@ -224,6 +226,72 @@ test('mode handler enforces browser auth and forwards meta query & partial updat
   }))).json();
   assert.equal(postRes.ok, true);
   assert.deepEqual(lastPatch, { enabled: true, chatMode: 'agent' });
+});
+
+test('isolates mode state per conversation, migrates legacy v1 safely, and enforces LRU session cap', async () => {
+  const credentials = credentialStore();
+
+  // Save distinct scopes for two concurrent conversations.
+  await saveModeState(credentials, {
+    enabled: true,
+    knowledgeBaseIds: ['kb-A'],
+    chatMode: 'agent',
+    agentId: 'agent-A',
+    webSearchEnabled: true,
+  }, 'conv-A');
+  await saveModeState(credentials, {
+    enabled: true,
+    knowledgeBaseIds: ['kb-B'],
+    chatMode: 'knowledge',
+    agentId: null,
+    webSearchEnabled: false,
+  }, 'conv-B');
+
+  const stateA = await loadModeState(credentials, 'conv-A');
+  const stateB = await loadModeState(credentials, 'conv-B');
+  const stateC = await loadModeState(credentials, 'conv-C');
+
+  assert.equal(stateA.enabled, true);
+  assert.deepEqual(stateA.knowledgeBaseIds, ['kb-A']);
+  assert.equal(stateA.chatMode, 'agent');
+  assert.equal(stateA.agentId, 'agent-A');
+  assert.equal(stateA.webSearchEnabled, true);
+
+  assert.equal(stateB.enabled, true);
+  assert.deepEqual(stateB.knowledgeBaseIds, ['kb-B']);
+  assert.equal(stateB.chatMode, 'knowledge');
+  assert.equal(stateB.agentId, null);
+  assert.equal(stateB.webSearchEnabled, false);
+
+  // Unseen conversation starts clean (OFF, no overrides).
+  assert.equal(stateC.enabled, false);
+  assert.equal(stateC.knowledgeBaseIds, null);
+  assert.equal(stateC.chatMode, null);
+
+  // Turning off conv-B does not disturb conv-A.
+  await saveModeState(credentials, { enabled: false, knowledgeBaseIds: null }, 'conv-B');
+  assert.deepEqual((await loadModeState(credentials, 'conv-A')).knowledgeBaseIds, ['kb-A']);
+  assert.equal((await loadModeState(credentials, 'conv-A')).enabled, true);
+  assert.equal((await loadModeState(credentials, 'conv-B')).enabled, false);
+
+  // Legacy v1 single-object record does not leak into named conversations.
+  const legacyCreds = credentialStore();
+  await legacyCreds.modifyRecord('weknora-visual/mode-state', () => ({
+    kind: 'grant',
+    payload: { enabled: true, knowledgeBaseIds: ['legacy-kb'], chatMode: 'agent', lastSaveKbId: 'legacy-save' },
+  }));
+  const freshConv = await loadModeState(legacyCreds, 'conv-new');
+  assert.equal(freshConv.enabled, false);
+  assert.equal(freshConv.knowledgeBaseIds, null);
+  assert.equal(freshConv.lastSaveKbId, 'legacy-save');
+
+  // LRU pruning keeps at most MAX_MODE_SESSIONS entries.
+  const lruCreds = credentialStore();
+  for (let i = 0; i < MAX_MODE_SESSIONS + 5; i++) {
+    await saveModeState(lruCreds, { enabled: true, knowledgeBaseIds: [`kb-${i}`] }, `conv-${i}`);
+  }
+  const store = await loadModeStore(lruCreds);
+  assert.equal(Object.keys(store.sessions).length, MAX_MODE_SESSIONS);
 });
 
 test('seals Markdown images inside Wiki pages via prepareWikiPageResult', async () => {

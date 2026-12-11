@@ -11,7 +11,12 @@ window.__ModuleLoader__.load({
       download: false,
       delete: false,
     };
-    let lastConvSessionMarker = null;
+    const EMPTY_MODE_OVERRIDES = {
+      knowledgeBaseIds: null,
+      chatMode: null,
+      agentId: null,
+      webSearchEnabled: null,
+    };
     const ImageViewer = createContext(null);
     const locale = 'weknora-visual';
     const prefix = '/weknora';
@@ -683,14 +688,65 @@ window.__ModuleLoader__.load({
       return `${id}|${count}`;
     }
 
+    function buildEffectiveFromDraft(defaults, overrides, webSearchAvailable) {
+      const base = defaults || { knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false };
+      return {
+        knowledgeBaseIds: Array.isArray(overrides?.knowledgeBaseIds)
+          ? overrides.knowledgeBaseIds
+          : (Array.isArray(base.knowledgeBaseIds) ? base.knowledgeBaseIds : []),
+        chatMode: overrides?.chatMode ?? (base.chatMode || 'knowledge'),
+        agentId: overrides?.agentId !== null && overrides?.agentId !== undefined ? overrides.agentId : (base.agentId || ''),
+        webSearchEnabled: webSearchAvailable
+          ? (overrides?.webSearchEnabled !== null && overrides?.webSearchEnabled !== undefined
+            ? overrides.webSearchEnabled
+            : Boolean(base.webSearchEnabled))
+          : false,
+      };
+    }
+
+    function applyDraftPatch(prev, patch) {
+      const nextOverrides = { ...prev.overrides };
+      let nextEnabled = prev.enabled;
+      if (patch.resetOverrides === true) {
+        nextOverrides.knowledgeBaseIds = null;
+        nextOverrides.chatMode = null;
+        nextOverrides.agentId = null;
+        nextOverrides.webSearchEnabled = null;
+      }
+      if (typeof patch.enabled === 'boolean') nextEnabled = patch.enabled;
+      if (patch.knowledgeBaseIds === null) {
+        nextOverrides.knowledgeBaseIds = null;
+      } else if (Array.isArray(patch.knowledgeBaseIds)) {
+        nextOverrides.knowledgeBaseIds = [...new Set(patch.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
+      }
+      if (patch.chatMode === null || patch.chatMode === '') {
+        nextOverrides.chatMode = null;
+      } else if (patch.chatMode === 'knowledge' || patch.chatMode === 'agent') {
+        nextOverrides.chatMode = patch.chatMode;
+      }
+      if (patch.agentId === null) {
+        nextOverrides.agentId = null;
+      } else if (typeof patch.agentId === 'string') {
+        nextOverrides.agentId = patch.agentId.trim();
+      }
+      if (patch.webSearchEnabled === null) {
+        nextOverrides.webSearchEnabled = null;
+      } else if (typeof patch.webSearchEnabled === 'boolean') {
+        nextOverrides.webSearchEnabled = patch.webSearchEnabled;
+      }
+      return { dirty: true, enabled: nextEnabled, overrides: nextOverrides };
+    }
+
     function ComposerToggle(props) {
       const { t } = props;
       const sessionSnap = typeof props?.useSession === 'function'
         ? props.useSession(readSessionSnapshot)
         : readSessionSnapshot(props?.session);
+      const [rawSessionId] = String(sessionSnap || '').split('|');
+      const sessionId = (rawSessionId || props?.conversationId || '').trim();
       const [enabled, setEnabled] = useState(false);
       const [webSearchAvailable, setWebSearchAvailable] = useState(false);
-      const [overrides, setOverrides] = useState({ knowledgeBaseIds: null, chatMode: null, agentId: null, webSearchEnabled: null });
+      const [overrides, setOverrides] = useState({ ...EMPTY_MODE_OVERRIDES });
       const [effective, setEffective] = useState({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
       const [kbs, setKbs] = useState([]);
       const [agents, setAgents] = useState([]);
@@ -702,26 +758,47 @@ window.__ModuleLoader__.load({
       const rootRef = useRef(null);
       const popoverRef = useRef(null);
       const requestSeqRef = useRef(0);
+      const activeSessionIdRef = useRef(sessionId);
+      const prevSessionIdRef = useRef(null);
+      const defaultsRef = useRef({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
+      const webSearchAvailableRef = useRef(false);
+      const draftStateRef = useRef({ dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } });
+      activeSessionIdRef.current = sessionId;
 
-      function applyPayload(data, { metaOnly = false } = {}) {
+      function applyPayload(data, { metaOnly = false, targetSessionId = '' } = {}) {
         if (!data?.ok) return;
-        if (!metaOnly) {
-          setEnabled(Boolean(data.enabled));
-          if (typeof data.webSearchAvailable === 'boolean') setWebSearchAvailable(data.webSearchAvailable);
-          if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
-          if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
+        if (targetSessionId !== activeSessionIdRef.current) return;
+        if (typeof data.webSearchAvailable === 'boolean') {
+          webSearchAvailableRef.current = data.webSearchAvailable;
+          setWebSearchAvailable(data.webSearchAvailable);
+        }
+        if (data.defaults && typeof data.defaults === 'object') {
+          defaultsRef.current = data.defaults;
         }
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
         if (Array.isArray(data.agents)) setAgents(data.agents);
+        if (!metaOnly && targetSessionId) {
+          setEnabled(Boolean(data.enabled));
+          if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
+          if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
+        } else if (!targetSessionId) {
+          const draft = draftStateRef.current;
+          setEffective(buildEffectiveFromDraft(defaultsRef.current, draft.overrides, webSearchAvailableRef.current));
+        }
       }
 
-      async function fetchState(withMeta = false, { silent = false } = {}) {
+      async function fetchState(withMeta = false, { silent = false, targetSessionId = activeSessionIdRef.current, metaOnly = false } = {}) {
         const seq = requestSeqRef.current;
         if (withMeta && !silent) setLoadingMeta(true);
         try {
-          const res = await fetch(`api/weknora-visual/mode${withMeta ? '?meta=1' : ''}`, { credentials: 'same-origin' });
+          const qs = new URLSearchParams();
+          if (targetSessionId) qs.set('conversationId', targetSessionId);
+          if (withMeta) qs.set('meta', '1');
+          const query = qs.toString();
+          const res = await fetch(`api/weknora-visual/mode${query ? `?${query}` : ''}`, { credentials: 'same-origin' });
           const data = await res.json();
-          applyPayload(data, { metaOnly: seq !== requestSeqRef.current });
+          const isStale = seq !== requestSeqRef.current;
+          applyPayload(data, { metaOnly: metaOnly || !targetSessionId || isStale, targetSessionId });
         } catch {
           // ignore network errors
         } finally {
@@ -729,29 +806,41 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const [rawSessionId, rawMsgCount] = String(sessionSnap || '').split('|');
-      const sessionId = rawSessionId || props?.conversationId || '';
-      const msgCount = rawMsgCount !== undefined && rawMsgCount !== '' ? Number(rawMsgCount) : -1;
-      const locationKey = typeof window !== 'undefined'
-        ? `${window.location.pathname}${window.location.search}${window.location.hash}`
-        : 'default';
-      const sessionMarker = sessionId ? `s:${sessionId}` : `u:${locationKey}`;
-      const isEmptyNewConversation = msgCount === 0 || (msgCount < 0 && !sessionId);
-
       useEffect(() => {
-        if (isEmptyNewConversation && sessionMarker !== lastConvSessionMarker) {
-          lastConvSessionMarker = sessionMarker;
-          // New conversation: clear any carried-over KB selection so the user chooses manually.
+        const prevId = prevSessionIdRef.current;
+        prevSessionIdRef.current = sessionId;
+        requestSeqRef.current += 1;
+        if (!sessionId) {
+          // Blank new conversation (not yet assigned a sessionId): keep local default OFF state without touching server.
+          draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
           setEnabled(false);
-          setOverrides(prev => ({ ...prev, knowledgeBaseIds: null }));
-          patchMode({ enabled: false, knowledgeBaseIds: null });
-          fetchState(true, { silent: true });
-        } else {
-          lastConvSessionMarker = sessionMarker;
-          fetchState(false);
-          fetchState(true, { silent: true });
+          setOverrides({ ...EMPTY_MODE_OVERRIDES });
+          setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
+          fetchState(true, { silent: true, targetSessionId: '', metaOnly: true });
+          return;
         }
-      }, [sessionMarker, isEmptyNewConversation]);
+        if (prevId === '' && draftStateRef.current.dirty) {
+          // Transitioned from blank new conversation to a newly created sessionId: persist the user's draft to this session.
+          const draft = draftStateRef.current;
+          draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
+          patchMode({
+            enabled: draft.enabled,
+            knowledgeBaseIds: draft.overrides.knowledgeBaseIds,
+            chatMode: draft.overrides.chatMode,
+            agentId: draft.overrides.agentId,
+            webSearchEnabled: draft.overrides.webSearchEnabled,
+          }, sessionId);
+          fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
+          return;
+        }
+        // Switched to an existing conversation: reset stale UI first, then load this conversation's isolated state.
+        draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
+        setEnabled(false);
+        setOverrides({ ...EMPTY_MODE_OVERRIDES });
+        setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
+        fetchState(false, { targetSessionId: sessionId });
+        fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
+      }, [sessionId]);
 
       useLayoutEffect(() => {
         if (!open) return;
@@ -829,7 +918,7 @@ window.__ModuleLoader__.load({
           setKbQuery('');
           return;
         }
-        fetchState(true, { silent: kbs.length > 0 });
+        fetchState(true, { silent: kbs.length > 0, targetSessionId: activeSessionIdRef.current, metaOnly: true });
         const onDocClick = (event) => {
           if (rootRef.current?.contains(event.target)) return;
           if (popoverRef.current?.contains(event.target)) return;
@@ -846,7 +935,17 @@ window.__ModuleLoader__.load({
         };
       }, [open]);
 
-      async function patchMode(patch) {
+      async function patchMode(patch, explicitSessionId) {
+        const targetId = explicitSessionId !== undefined ? explicitSessionId : activeSessionIdRef.current;
+        if (!targetId) {
+          // Blank new conversation: store locally until DSH assigns a real sessionId.
+          const nextDraft = applyDraftPatch(draftStateRef.current, patch);
+          draftStateRef.current = nextDraft;
+          setEnabled(nextDraft.enabled);
+          setOverrides(nextDraft.overrides);
+          setEffective(buildEffectiveFromDraft(defaultsRef.current, nextDraft.overrides, webSearchAvailableRef.current));
+          return;
+        }
         requestSeqRef.current += 1;
         setSyncing(true);
         try {
@@ -854,10 +953,10 @@ window.__ModuleLoader__.load({
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(patch),
+            body: JSON.stringify({ ...patch, conversationId: targetId }),
           });
           const data = await res.json();
-          applyPayload(data);
+          applyPayload(data, { targetSessionId: targetId });
         } catch {
           // ignore
         } finally {

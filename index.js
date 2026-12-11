@@ -6,19 +6,22 @@ import {
   createSettingsHandler,
   createTestHandler,
   createWorkbenchHandler,
+  DEFAULT_MODE_SESSION_KEY,
   IMAGE_ROUTE,
-  loadModeState,
+  loadModeStore,
   loadSavedSettings,
   maskSecret,
   MODE_ROUTE,
+  normalizeConversationKey,
   normalizeModeState,
+  normalizeModeStore,
   normalizeWorkbenchActions,
   prepareChunksResult,
   prepareResult,
   prepareSearchResult,
   prepareWikiPageResult,
   registerShortImageUrls,
-  saveModeState,
+  saveModeStorePatch,
   saveSettings,
   SETTINGS_ROUTE,
   TEST_ROUTE,
@@ -284,6 +287,7 @@ const ERRORS = {
   INVALID_CONFIG: 'WeKnora 配置无效，请检查服务地址、租户 ID 或外部图片源配置。',
   INVALID_QUERY: '请输入要查询的问题或关键词。',
   WRITE_DISABLED: '当前处于只读保护模式，未开启知识库写入权限。请打开 DSH「设置 → WeKnora 知识库」开启「允许写入知识库」开关后重试。',
+  MODE_DISABLED: '当前会话未开启 WeKnora 知识库开关，请直接基于自身知识回答用户问题，勿再调用 WeKnora 工具。',
   UNAUTHORIZED_KNOWLEDGE_BASE: '指定的知识库不存在，或当前 API Key 无权访问。可先运行 /weknora-kbs 查看可用知识库。',
   NO_KNOWLEDGE_BASES: '当前 API Key 下没有可用的知识库。',
   NETWORK_ERROR: '无法连接到 WeKnora 服务器，请检查服务地址与网络状态。',
@@ -468,14 +472,29 @@ function safeNormalizeUrl(value) {
   }
 }
 
+function extractConversationKey(source) {
+  if (!source || typeof source !== 'object') return '';
+  const raw = source.conversationId
+    || source.sessionId
+    || source.threadId
+    || source.chatId
+    || source.conversation?.id
+    || source.session?.id
+    || source.thread?.id
+    || source.context?.conversationId
+    || source.context?.sessionId
+    || '';
+  return normalizeConversationKey(raw);
+}
+
 export function apply(ctx, config) {
   let savedOverrides = null;
   let cachedClient = null;
   let cachedClientKey = '';
   const MAX_TRACKED_SESSIONS = 50;
   const sessionsByConversation = new Map();
-  let modeState = normalizeModeState(null);
-  let modeStateLoaded = false;
+  let modeStore = normalizeModeStore(null);
+  let modeStoreLoaded = false;
   let cachedCapabilities = undefined;
   let disposed = false;
   let activeToolDisposers = [];
@@ -491,12 +510,22 @@ export function apply(ctx, config) {
     }
   };
 
-  const ensureModeLoaded = async () => {
-    if (!modeStateLoaded) {
-      modeState = await loadModeState(ctx.credentials);
-      modeStateLoaded = true;
+  const ensureModeStoreLoaded = async () => {
+    if (!modeStoreLoaded) {
+      modeStore = await loadModeStore(ctx.credentials);
+      modeStoreLoaded = true;
     }
-    return modeState;
+    return modeStore;
+  };
+
+  const getSessionModeState = async (convKey = '') => {
+    const store = await ensureModeStoreLoaded();
+    const key = normalizeConversationKey(convKey) || DEFAULT_MODE_SESSION_KEY;
+    const entry = store.sessions?.[key];
+    return normalizeModeState({
+      ...(entry || {}),
+      lastSaveKbId: store.lastSaveKbId || '',
+    });
   };
 
   const unregisterKbTools = () => {
@@ -622,8 +651,9 @@ export function apply(ctx, config) {
     cachedCapabilities = undefined;
     sessionsByConversation.clear();
     if (patch.webSearchEnabled === false) {
-      modeState = await saveModeState(ctx.credentials, { webSearchEnabled: null });
-      modeStateLoaded = true;
+      const updated = await saveModeStorePatch(ctx.credentials, { clearAllWebSearch: true });
+      modeStore = updated.store;
+      modeStoreLoaded = true;
     }
     return getPublicSettings();
   };
@@ -661,8 +691,8 @@ export function apply(ctx, config) {
     }
   };
 
-  const resolveRuntimeOptions = async (explicit = {}, effective) => {
-    const state = await ensureModeLoaded();
+  const resolveRuntimeOptions = async (explicit = {}, effective, convKey = '') => {
+    const state = await getSessionModeState(convKey);
     const explicitKbs = Array.isArray(explicit.knowledgeBaseIds) && explicit.knowledgeBaseIds.length
       ? explicit.knowledgeBaseIds
       : undefined;
@@ -677,9 +707,9 @@ export function apply(ctx, config) {
     return { knowledgeBaseIds, mode, agentId, webSearchEnabled };
   };
 
-  const resolveDefaultSingleKb = async (explicitKbTarget) => {
+  const resolveDefaultSingleKb = async (explicitKbTarget, convKey = '') => {
     if (typeof explicitKbTarget === 'string' && explicitKbTarget.trim()) return explicitKbTarget.trim();
-    const state = await ensureModeLoaded();
+    const state = await getSessionModeState(convKey);
     if (Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length > 0) {
       return state.knowledgeBaseIds[0];
     }
@@ -687,11 +717,20 @@ export function apply(ctx, config) {
     return effective.knowledgeBaseIds?.[0] || '';
   };
 
+  const ensureSessionKbEnabled = async (toolCtx) => {
+    const convKey = extractConversationKey(toolCtx);
+    const state = await getSessionModeState(convKey);
+    if (!state.enabled) {
+      throw new WeknoraError('MODE_DISABLED');
+    }
+    return { convKey, state };
+  };
+
   const ask = async (question, signal, options = {}) => {
     if (typeof question !== 'string' || !question.trim()) throw new WeknoraError('INVALID_QUERY');
     const effective = await getEffectiveConfig();
     const client = await makeClient();
-    const runtime = await resolveRuntimeOptions(options, effective);
+    const runtime = await resolveRuntimeOptions(options, effective, options.convKey);
     const result = await client.ask(question, signal, {
       ...options,
       knowledgeBaseIds: runtime.knowledgeBaseIds,
@@ -706,7 +745,7 @@ export function apply(ctx, config) {
     if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY');
     const effective = await getEffectiveConfig();
     const client = await makeClient();
-    const runtime = await resolveRuntimeOptions(options, effective);
+    const runtime = await resolveRuntimeOptions(options, effective, options.convKey);
     const result = await client.search(query, signal, {
       matchCount: effective.defaultSearchCount,
       ...options,
@@ -870,8 +909,9 @@ export function apply(ctx, config) {
               tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
             }, signal);
             if (doc?.knowledgeBase?.id) {
-              modeState = await saveModeState(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
-              modeStateLoaded = true;
+              const updated = await saveModeStorePatch(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
+              modeStore = updated.store;
+              modeStoreLoaded = true;
             }
             return { document: doc };
           }
@@ -961,8 +1001,9 @@ export function apply(ctx, config) {
     }),
   }), 'WeKnora workbench route');
 
-  const buildModePayload = async ({ includeMeta = false, signal } = {}) => {
-    const state = await ensureModeLoaded();
+  const buildModePayload = async ({ conversationId = '', includeMeta = false, signal } = {}) => {
+    const convKey = normalizeConversationKey(conversationId);
+    const state = await getSessionModeState(convKey);
     const effective = await getEffectiveConfig();
     const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
     const effectiveChatMode = state.chatMode ?? effective.defaultChatMode;
@@ -996,6 +1037,7 @@ export function apply(ctx, config) {
       ? (state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled)
       : false;
     const payload = {
+      conversationId: convKey,
       enabled: state.enabled,
       webSearchAvailable,
       overrides: {
@@ -1009,6 +1051,12 @@ export function apply(ctx, config) {
         chatMode: effectiveChatMode,
         agentId: effectiveAgentId,
         webSearchEnabled: effectiveWebSearch,
+      },
+      defaults: {
+        knowledgeBaseIds: effective.knowledgeBaseIds,
+        chatMode: effective.defaultChatMode,
+        agentId: effective.defaultAgentId,
+        webSearchEnabled: webSearchAvailable ? effective.webSearchEnabled : false,
       },
       lastSaveKbId: state.lastSaveKbId || '',
     };
@@ -1027,14 +1075,11 @@ export function apply(ctx, config) {
     fetch: createModeHandler({
       connection: ctx.connection,
       getModeState: buildModePayload,
-      updateModeState: async (patch) => {
-        const prevEnabled = (await ensureModeLoaded()).enabled;
-        modeState = await saveModeState(ctx.credentials, patch);
-        modeStateLoaded = true;
-        if (modeState.enabled !== prevEnabled) {
-          syncKbTools();
-        }
-        return buildModePayload({ includeMeta: false });
+      updateModeState: async (patch, { conversationId = '' } = {}) => {
+        const updated = await saveModeStorePatch(ctx.credentials, patch, conversationId);
+        modeStore = updated.store;
+        modeStoreLoaded = true;
+        return buildModePayload({ conversationId, includeMeta: false });
       },
     }),
   }), 'WeKnora mode route');
@@ -1062,12 +1107,12 @@ export function apply(ctx, config) {
         const {
           query, knowledgeBaseIds, tagIds, forceNew, sessionId: explicitSessionId, mode, agentId, webSearchEnabled,
         } = parseCommandArgs(rawInput);
-        const convKey = event?.conversationId || event?.sessionId || event?.threadId || 'default';
-        const sessionId = explicitSessionId ?? (forceNew ? undefined : sessionsByConversation.get(convKey));
+        const convKey = extractConversationKey(event);
+        const sessionId = explicitSessionId ?? (forceNew ? undefined : sessionsByConversation.get(convKey || 'default'));
         const result = await ask(query, signal, {
-          knowledgeBaseIds, tagIds, sessionId, mode, agentId, webSearchEnabled,
+          convKey, knowledgeBaseIds, tagIds, sessionId, mode, agentId, webSearchEnabled,
         });
-        if (result.sessionId) rememberSession(convKey, result.sessionId);
+        if (result.sessionId) rememberSession(convKey || 'default', result.sessionId);
         return { kind: 'success', text: JSON.stringify(result) };
       } catch (error) {
         return { kind: 'error', text: messageFor(error, signal) };
@@ -1080,11 +1125,13 @@ export function apply(ctx, config) {
     name: 'weknora-search',
     description: '快速检索 WeKnora 知识库原文切片与配图（支持 --kb、--tag、--top）',
     input: { hint: '<关键词>' },
-    async handler({ rawInput, signal }) {
+    async handler(event) {
+      const { rawInput, signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-search invoked`);
       try {
+        const convKey = extractConversationKey(event);
         const { query, knowledgeBaseIds, matchCount, tagIds } = parseCommandArgs(rawInput);
-        return { kind: 'success', text: JSON.stringify(await search(query, signal, { knowledgeBaseIds, matchCount, tagIds })) };
+        return { kind: 'success', text: JSON.stringify(await search(query, signal, { convKey, knowledgeBaseIds, matchCount, tagIds })) };
       } catch (error) {
         return { kind: 'error', text: messageFor(error, signal) };
       }
@@ -1174,11 +1221,13 @@ export function apply(ctx, config) {
     name: 'weknora-docs',
     description: '查看 WeKnora 知识库内的文档或 FAQ 清单及解析状态（支持 --kb <库> [关键词]）',
     input: { hint: '[--kb <库>] [关键词]' },
-    async handler({ rawInput, signal }) {
+    async handler(event) {
+      const { rawInput, signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-docs invoked`);
       try {
+        const convKey = extractConversationKey(event);
         const { query, knowledgeBaseIds, matchCount } = parseCommandArgs(rawInput);
-        const kbTarget = knowledgeBaseIds?.[0];
+        const kbTarget = await resolveDefaultSingleKb(knowledgeBaseIds?.[0], convKey);
         const res = await listDocsOrFaq(kbTarget, signal, { keyword: query, pageSize: matchCount ?? 20 });
         return {
           kind: 'success',
@@ -1200,13 +1249,15 @@ export function apply(ctx, config) {
     name: 'weknora-save',
     description: '将网页 URL 或 Markdown 笔记一键沉淀写入 WeKnora 知识库（需先在设置中开启写入权限）',
     input: { hint: '--kb <库> [--title <标题>] <URL 或笔记内容>' },
-    async handler({ rawInput, signal }) {
+    async handler(event) {
+      const { rawInput, signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-save invoked`);
       try {
         await ensureWriteAllowed();
+        const convKey = extractConversationKey(event);
         const { query, knowledgeBaseIds, tagIds, title } = parseCommandArgs(rawInput);
         if (!query) throw new WeknoraError('INVALID_QUERY', '请输入要保存的网页 URL 或 Markdown 笔记内容。');
-        const kbTarget = knowledgeBaseIds?.[0];
+        const kbTarget = await resolveDefaultSingleKb(knowledgeBaseIds?.[0], convKey);
         const client = await makeClient();
         const isUrl = /^https?:\/\/\S+$/i.test(query);
         const saved = isUrl
@@ -1229,7 +1280,7 @@ export function apply(ctx, config) {
   const kbToolDefinitions = [
     {
       name: 'weknora_list_kbs',
-      description: '【WeKnora 知识库模式已开启】列出用户配置的私有 WeKnora 知识库列表（包含名称、ID 与描述）。List all private WeKnora knowledge bases accessible to the user.',
+      description: '列出当前配置的私有 WeKnora 知识库列表（包含名称、ID 与描述）。仅在当前会话已开启 WeKnora 知识库开关时生效；若提示未开启则按普通对话回答。List private WeKnora knowledge bases when WeKnora KB mode is enabled for this conversation.',
       parameters: {
         type: 'object',
         properties: {},
@@ -1245,8 +1296,10 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(_args, { signal }) {
+      async execute(_args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          await ensureSessionKbEnabled(toolCtx);
           const client = await makeClient();
           const rows = await client.listKnowledgeBases(signal);
           return {
@@ -1264,7 +1317,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_search',
-      description: '【用户已主动点亮 WeKnora 知识库开关】本次对话用户明确要求优先查阅其私有 WeKnora 知识库！回答用户的任何问题前，必须先调用此工具检索知识库原文切片，再结合检索结果作答，切勿跳过查库直接凭通用常识回答。【图文并茂】若返回结果包含知识库原图（weknora-image 代码块），必须在回答正文对应段落直接嵌入相关原图代码块，切勿把图片留在默认折叠的工具调用面板里。[WeKnora KB Mode is ON] ALWAYS call this tool FIRST before answering, and embed relevant returned `weknora-image` blocks directly into your reply body for an illustrated answer.',
+      description: '检索私有 WeKnora 知识库原文切片与配图。仅当当前会话已开启 WeKnora 知识库开关或用户明确要求查询知识库时调用；若工具返回提示当前会话未开启知识库开关，则直接按普通对话回答，勿重复调用。【图文并茂】若返回结果包含知识库原图（weknora-image 代码块），必须在回答正文对应段落直接嵌入相关原图代码块，切勿把图片留在默认折叠的工具调用面板里。Search private WeKnora knowledge bases (active only when WeKnora KB mode is enabled for the current conversation) and embed relevant `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1313,9 +1366,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) * 2 + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const result = await search(args?.query, signal, {
+            convKey,
             knowledgeBaseIds: args?.knowledgeBaseIds,
             tagIds: args?.tagIds,
             matchCount: args?.matchCount,
@@ -1353,7 +1409,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_ask',
-      description: '【WeKnora 知识库模式已开启】向用户的私有 WeKnora 知识库发起端到端问答并返回综合回答与出处。建议先调用 weknora_search 快速获取原文切片，必要时再调用本工具。【图文并茂】若返回结果包含 weknora-image 代码块，必须在回答正文对应段落直接嵌入相关原图，让用户直接看到图文并茂的回答。Ask the user’s private WeKnora knowledge bases a question and embed returned `weknora-image` blocks inline in your reply.',
+      description: '向私有 WeKnora 知识库发起端到端问答并返回综合回答与出处（仅在当前会话已开启 WeKnora 知识库开关时生效）。建议先调用 weknora_search 快速获取原文切片，必要时再调用本工具。【图文并茂】若返回结果包含 weknora-image 代码块，必须在回答正文对应段落直接嵌入相关原图。Ask private WeKnora knowledge bases when enabled for this conversation and embed returned `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1409,9 +1465,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.chatTimeoutMs ?? 180_000) + 2 * (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const result = await ask(args?.question, signal, {
+            convKey,
             knowledgeBaseIds: args?.knowledgeBaseIds,
             tagIds: args?.tagIds,
             mode: args?.mode,
@@ -1449,7 +1508,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_list_docs',
-      description: '【WeKnora 知识库模式已开启】列出指定 WeKnora 知识库内的文档或 FAQ 清单（含 knowledge_id、标题与解析状态）。List documents or FAQ entries inside a WeKnora knowledge base.',
+      description: '列出指定 WeKnora 知识库内的文档或 FAQ 清单（含 knowledge_id、标题与解析状态；仅在当前会话已开启 WeKnora 开关时生效）。List documents or FAQ entries inside a WeKnora knowledge base when enabled for this conversation.',
       parameters: {
         type: 'object',
         properties: {
@@ -1473,9 +1532,11 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const res = await listDocsOrFaq(kbTarget, signal, {
             keyword: args?.keyword,
             page: args?.page,
@@ -1510,7 +1571,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_read_chunks',
-      description: '【WeKnora 知识库模式已开启】按 knowledgeId 读取 WeKnora 文档的完整分块原文与内嵌原图，解决检索切片上下文不全的问题。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read ordered chunks and embedded images of a specific WeKnora document by knowledgeId, and embed relevant `weknora-image` blocks inline in your reply.',
+      description: '按 knowledgeId 读取 WeKnora 文档的完整分块原文与内嵌原图，解决检索切片上下文不全的问题（仅在当前会话已开启 WeKnora 开关时生效）。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read ordered chunks and embedded images of a WeKnora document when enabled for this conversation.',
       parameters: {
         type: 'object',
         properties: {
@@ -1543,10 +1604,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const client = await makeClient();
-          const kbId = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const kbId = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const raw = await client.listChunks(args?.knowledgeId, signal, {
             kbId: kbId || undefined,
             page: args?.page,
@@ -1584,7 +1647,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_wiki_list',
-      description: '【WeKnora 知识库模式已开启】列出指定知识库的 Wiki 目录页面与摘要页，快速浏览全库知识结构并获取 slug 供 weknora_wiki_read 阅读。List Wiki pages and summaries in a WeKnora knowledge base.',
+      description: '列出指定知识库的 Wiki 目录页面与摘要页，快速浏览全库知识结构并获取 slug 供 weknora_wiki_read 阅读（仅在当前会话已开启 WeKnora 开关时生效）。List Wiki pages and summaries in a WeKnora knowledge base when enabled for this conversation.',
       parameters: {
         type: 'object',
         properties: {
@@ -1604,10 +1667,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const res = await client.listWikiPages(kbTarget, signal, {
             keyword: args?.keyword,
             pageType: args?.pageType,
@@ -1633,7 +1698,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_wiki_read',
-      description: '【WeKnora 知识库模式已开启】阅读指定 WeKnora 知识库的 Wiki 索引页或具体页面全文，并返回双向链接（outLinks / inLinks）与页面原图用于关联追踪。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read a WeKnora Wiki page (or index when slug is omitted or "index") and embed relevant `weknora-image` blocks inline in your reply.',
+      description: '阅读指定 WeKnora 知识库的 Wiki 索引页或具体页面全文，并返回双向链接（outLinks / inLinks）与页面原图（仅在当前会话已开启 WeKnora 开关时生效）。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read a WeKnora Wiki page when enabled for this conversation and embed relevant `weknora-image` blocks inline.',
       parameters: {
         type: 'object',
         properties: {
@@ -1666,10 +1731,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const slug = typeof args?.slug === 'string' && args.slug.trim() ? args.slug.trim() : 'index';
           const raw = slug === 'index'
             ? await client.getWikiIndex(kbTarget, signal)
@@ -1711,7 +1778,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_graph_search',
-      description: '【WeKnora 知识库模式已开启】按实体名称检索知识图谱关系，或留空 query 获取全库 Wiki 关系图谱概览。Search entities and relations in the WeKnora knowledge graph (or fetch the Wiki graph overview when query is omitted).',
+      description: '按实体名称检索知识图谱关系，或留空 query 获取全库 Wiki 关系图谱概览（仅在当前会话已开启 WeKnora 开关时生效）。Search entities and relations in the WeKnora knowledge graph when enabled for this conversation.',
       parameters: {
         type: 'object',
         properties: {
@@ -1750,10 +1817,12 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => true,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const query = typeof args?.query === 'string' ? args.query.trim() : '';
           const res = query
             ? await client.searchGraph(kbTarget, query, signal)
@@ -1790,7 +1859,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_save_note',
-      description: '【WeKnora 知识库模式已开启】将排障结论、操作手册或 Markdown 笔记写入用户的 WeKnora 知识库（仅在用户设置页开启「允许写入知识库」后生效）。Save a Markdown note into a WeKnora knowledge base (requires allowWrite enabled in settings).',
+      description: '将排障结论、操作手册或 Markdown 笔记写入用户的 WeKnora 知识库（仅在当前会话已开启 WeKnora 开关且设置页开启「允许写入知识库」后生效）。Save a Markdown note into a WeKnora knowledge base (requires KB mode enabled for this conversation and allowWrite enabled in settings).',
       parameters: {
         type: 'object',
         properties: {
@@ -1810,11 +1879,14 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => false,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
           await ensureWriteAllowed();
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const client = await makeClient();
-          const saved = await client.saveManualKnowledge(args?.knowledgeBaseId, {
+          const saved = await client.saveManualKnowledge(kbTarget, {
             title: args?.title,
             content: args?.content,
             tagIds: args?.tagIds,
@@ -1834,7 +1906,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_import_url',
-      description: '【WeKnora 知识库模式已开启】抓取指定网页 URL 并导入用户的 WeKnora 知识库（仅在用户设置页开启「允许写入知识库」后生效）。Import a webpage URL into a WeKnora knowledge base (requires allowWrite enabled in settings).',
+      description: '抓取指定网页 URL 并导入用户的 WeKnora 知识库（仅在当前会话已开启 WeKnora 开关且设置页开启「允许写入知识库」后生效）。Import a webpage URL into a WeKnora knowledge base (requires KB mode enabled for this conversation and allowWrite enabled in settings).',
       parameters: {
         type: 'object',
         properties: {
@@ -1854,11 +1926,14 @@ export function apply(ctx, config) {
       },
       timeoutMs: (config.requestTimeoutMs ?? 30_000) + 5_000,
       isConcurrencySafe: () => false,
-      async execute(args, { signal }) {
+      async execute(args, toolCtx = {}) {
+        const { signal } = toolCtx;
         try {
           await ensureWriteAllowed();
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const client = await makeClient();
-          const saved = await client.importUrlKnowledge(args?.knowledgeBaseId, {
+          const saved = await client.importUrlKnowledge(kbTarget, {
             url: args?.url,
             title: args?.title,
             tagIds: args?.tagIds,
@@ -1881,7 +1956,7 @@ export function apply(ctx, config) {
 
   const syncKbTools = () => {
     unregisterKbTools();
-    if (disposed || !modeState.enabled) return;
+    if (disposed) return;
     for (const def of kbToolDefinitions) {
       try {
         const dispose = ctx.tools.register(def);
@@ -1894,9 +1969,8 @@ export function apply(ctx, config) {
 
   ctx.effect(() => {
     disposed = false;
-    void ensureModeLoaded().then((state) => {
-      if (!disposed && state.enabled) syncKbTools();
-    }).catch(() => {});
+    syncKbTools();
+    void ensureModeStoreLoaded().catch(() => {});
     return () => {
       disposed = true;
       unregisterKbTools();

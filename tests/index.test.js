@@ -111,22 +111,8 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   const defIds = new Set([...registeredCommands.values()].map(cmd => cmd.definitionId));
   assert.equal(defIds.size, 6);
 
-  // Knowledge base mode defaults to OFF: NO WeKnora tools are registered at all.
-  assert.equal(registeredTools.size, 0);
-  const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
-  assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
-  const initialMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
-    headers: { cookie: 'owner' },
-  }))).json();
-  assert.equal(initialMode.enabled, false);
-
-  // Turning ON the WeKnora toggle dynamically registers all 10 tools.
-  const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
-    method: 'POST',
-    headers: { cookie: 'owner', 'content-type': 'application/json' },
-    body: JSON.stringify({ enabled: true }),
-  }))).json();
-  assert.equal(toggledMode.enabled, true);
+  // Tools stay registered globally so concurrent conversations never unregister each other's tools;
+  // per-conversation gate blocks execution when that conversation's toggle is OFF.
   assert.deepEqual([...registeredTools.keys()].sort(), [
     'weknora_ask',
     'weknora_graph_search',
@@ -139,6 +125,28 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     'weknora_wiki_list',
     'weknora_wiki_read',
   ]);
+  const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+  assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode'))).status, 401);
+  const initialMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-1', {
+    headers: { cookie: 'owner' },
+  }))).json();
+  assert.equal(initialMode.enabled, false);
+  await assert.rejects(
+    registeredTools.get('weknora_search').execute({ query: 'ss4' }, { conversationId: 'conv-1' }),
+    /未开启 WeKnora 知识库开关/,
+  );
+
+  // Turning ON the WeKnora toggle for conv-1 enables only conv-1 while conv-2 stays OFF.
+  const toggledMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    method: 'POST',
+    headers: { cookie: 'owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ conversationId: 'conv-1', enabled: true }),
+  }))).json();
+  assert.equal(toggledMode.enabled, true);
+  const conv2Mode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-2', {
+    headers: { cookie: 'owner' },
+  }))).json();
+  assert.equal(conv2Mode.enabled, false);
 
   // Read-only protection blocks /weknora-save and write tools when allowWrite is false (default).
   const searchTool = registeredTools.get('weknora_search');
@@ -169,14 +177,18 @@ test('registers unique command definitionIds, all routes/tools, and persists set
     /只读保护/,
   );
 
-  // Turning OFF the toggle immediately unregisters all WeKnora tools again.
+  // Turning OFF conv-1 keeps tools registered for other conversations, but blocks conv-1 again.
   const offMode = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
     method: 'POST',
     headers: { cookie: 'owner', 'content-type': 'application/json' },
-    body: JSON.stringify({ enabled: false }),
+    body: JSON.stringify({ conversationId: 'conv-1', enabled: false }),
   }))).json();
   assert.equal(offMode.enabled, false);
-  assert.equal(registeredTools.size, 0);
+  assert.equal(registeredTools.size, 10);
+  await assert.rejects(
+    registeredTools.get('weknora_search').execute({ query: 'ss4' }, { conversationId: 'conv-1' }),
+    /未开启 WeKnora 知识库开关/,
+  );
 
   // Settings route requires browser auth, persists updates (including Phase 1/2 flags), and never leaks raw apiKey.
   const settingsFetch = registeredRoutes.get('/api/weknora-visual/settings').fetch;
@@ -213,7 +225,17 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
   const registeredTools = new Map();
   const registeredRoutes = new Map();
   const records = new Map([
-    ['weknora-visual/mode-state', { kind: 'grant', payload: { enabled: true, knowledgeBaseIds: ['kb-1'], chatMode: 'knowledge', agentId: null, webSearchEnabled: true, lastSaveKbId: '' } }],
+    ['weknora-visual/mode-state', {
+      kind: 'grant',
+      payload: {
+        version: 2,
+        lastSaveKbId: '',
+        sessions: {
+          __default__: { enabled: true, knowledgeBaseIds: ['kb-1'], chatMode: 'knowledge', agentId: null, webSearchEnabled: true, updatedAt: 1 },
+          'conv-A': { enabled: true, knowledgeBaseIds: ['kb-1'], chatMode: 'knowledge', agentId: null, webSearchEnabled: true, updatedAt: 2 },
+        },
+      },
+    }],
   ]);
   const browserPeer = {};
   const ctx = {
@@ -321,6 +343,7 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(chatCalls[2].sessId, 'sess-1');
     assert.equal(chatCalls[3].sessId, 'sess-explicit');
     assert.equal(chatCalls[0].body.web_search_enabled, true);
+    assert.equal(chatCalls[1].body.web_search_enabled, undefined);
 
     // weknora_read_chunks seals embedded images, prefers descriptive VLM captions over filenames, and emits inline weknora-image blocks.
     const chunksTool = registeredTools.get('weknora_read_chunks');
@@ -461,6 +484,118 @@ test('hides web search in mode payload when disabled in settings or unsupported 
     assert.equal(m4.webSearchAvailable, false);
     assert.equal(m4.overrides.webSearchEnabled, null);
     assert.equal(m4.effective.webSearchEnabled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('isolates KB selection, chat mode, agent, and toggle across concurrent conversations', async () => {
+  const registeredTools = new Map();
+  const registeredRoutes = new Map();
+  const records = new Map();
+  const browserPeer = {};
+  const ctx = {
+    effect(fn) { return fn(); },
+    credentials: {
+      async resolve() { return undefined; },
+      async readRecord(key) { return records.get(key); },
+      async modifyRecord(key, mutate) {
+        const next = mutate(records.get(key));
+        if (next !== undefined) records.set(key, next);
+      },
+    },
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+      fetch: { register(route) { registeredRoutes.set(route.path, route); } },
+    },
+    commands: { register() {} },
+    tools: {
+      register(tool) {
+        registeredTools.set(tool.name, tool);
+        return () => { registeredTools.delete(tool.name); };
+      },
+    },
+  };
+
+  const askRequests = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({
+        success: true,
+        data: [
+          { id: 'kb-A', name: 'SAP-DATA', type: 'document' },
+          { id: 'kb-B', name: 'OA', type: 'document' },
+        ],
+      });
+    }
+    if (u.pathname.endsWith('/sessions') && init.method === 'POST') {
+      return Response.json({ success: true, data: { id: `sess-${askRequests.length + 1}` } });
+    }
+    if (u.pathname.includes('/knowledge-chat/') || u.pathname.includes('/agent-chat/')) {
+      const body = JSON.parse(init.body || '{}');
+      askRequests.push({ pathname: u.pathname, body });
+      const sse = [
+        `event: message\r\ndata: ${JSON.stringify({ response_type: 'answer', content: 'ok', done: true })}\r\n\r\n`,
+        `event: message\r\ndata: ${JSON.stringify({ response_type: 'complete', done: true })}\r\n\r\n`,
+      ].join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key' }));
+    const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+
+    // User A selects SAP-DATA + Agent mode in conv-A; User B selects OA + RAG mode in conv-B.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'conv-A', enabled: true, knowledgeBaseIds: ['kb-A'], chatMode: 'agent', agentId: 'quick-answer' }),
+    }));
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'conv-B', enabled: true, knowledgeBaseIds: ['kb-B'], chatMode: 'knowledge' }),
+    }));
+
+    const askTool = registeredTools.get('weknora_ask');
+    await askTool.execute({ question: 'from A' }, { conversationId: 'conv-A' });
+    await askTool.execute({ question: 'from B' }, { conversationId: 'conv-B' });
+
+    // User C (never enabled) is blocked without affecting A or B.
+    await assert.rejects(
+      askTool.execute({ question: 'from C' }, { conversationId: 'conv-C' }),
+      /未开启 WeKnora 知识库开关/,
+    );
+
+    assert.match(askRequests[0].pathname, /\/agent-chat\//);
+    assert.deepEqual(askRequests[0].body.knowledge_base_ids, ['kb-A']);
+    assert.equal(askRequests[0].body.agent_id, 'quick-answer');
+
+    assert.match(askRequests[1].pathname, /\/knowledge-chat\//);
+    assert.deepEqual(askRequests[1].body.knowledge_base_ids, ['kb-B']);
+    assert.equal(askRequests[1].body.agent_id, undefined);
+
+    // Turning off conv-B leaves conv-A intact.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'conv-B', enabled: false, knowledgeBaseIds: null }),
+    }));
+    const stateA = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-A', {
+      headers: { cookie: 'owner' },
+    }))).json();
+    assert.equal(stateA.enabled, true);
+    assert.deepEqual(stateA.effective.knowledgeBaseIds, ['kb-A']);
+    assert.equal(stateA.effective.chatMode, 'agent');
+    assert.equal(stateA.effective.agentId, 'quick-answer');
   } finally {
     globalThis.fetch = origFetch;
   }

@@ -11,6 +11,15 @@ const MAX_IMAGE_ALIASES = 300;
 const SHORT_ID_RE = /^[a-f0-9]{8,16}$/;
 const SETTINGS_CREDENTIAL = 'weknora-visual/settings';
 const MODE_CREDENTIAL = 'weknora-visual/mode-state';
+export const DEFAULT_MODE_SESSION_KEY = '__default__';
+export const MAX_MODE_SESSIONS = 200;
+
+export function normalizeConversationKey(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 160) return '';
+  return trimmed;
+}
 
 export const DEFAULT_WORKBENCH_ACTIONS = Object.freeze({
   createKb: false,
@@ -147,64 +156,194 @@ export function normalizeModeState(raw) {
   };
 }
 
-export async function loadModeState(credentials) {
-  if (!credentials?.readRecord) return normalizeModeState(null);
+function normalizeSessionEntry(raw, fallbackTime = 0) {
+  const norm = normalizeModeState(raw);
+  const updatedAt = typeof raw?.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
+    ? raw.updatedAt
+    : fallbackTime;
+  return {
+    enabled: norm.enabled,
+    knowledgeBaseIds: norm.knowledgeBaseIds,
+    chatMode: norm.chatMode,
+    agentId: norm.agentId,
+    webSearchEnabled: norm.webSearchEnabled,
+    updatedAt,
+  };
+}
+
+export function normalizeModeStore(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const lastSaveKbId = typeof src.lastSaveKbId === 'string' ? src.lastSaveKbId.trim() : '';
+  const sessions = {};
+  if (src.version === 2 && src.sessions && typeof src.sessions === 'object' && !Array.isArray(src.sessions)) {
+    const entries = [];
+    for (const [rawKey, rawVal] of Object.entries(src.sessions)) {
+      const key = normalizeConversationKey(rawKey);
+      if (!key || !rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
+      entries.push([key, normalizeSessionEntry(rawVal, 0)]);
+    }
+    entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+    for (const [key, val] of entries.slice(0, MAX_MODE_SESSIONS)) {
+      sessions[key] = val;
+    }
+  } else if (
+    typeof src.enabled === 'boolean'
+    || Array.isArray(src.knowledgeBaseIds)
+    || src.chatMode === 'knowledge'
+    || src.chatMode === 'agent'
+    || typeof src.agentId === 'string'
+    || typeof src.webSearchEnabled === 'boolean'
+  ) {
+    // Legacy v1 single-object payload: keep only under the fallback default slot so real conversations start clean.
+    sessions[DEFAULT_MODE_SESSION_KEY] = normalizeSessionEntry(src, 0);
+  }
+  return {
+    version: 2,
+    lastSaveKbId,
+    sessions,
+  };
+}
+
+function resolveSessionStateFromStore(store, conversationId) {
+  const key = normalizeConversationKey(conversationId) || DEFAULT_MODE_SESSION_KEY;
+  const entry = store?.sessions?.[key];
+  return normalizeModeState({
+    ...(entry || {}),
+    lastSaveKbId: store?.lastSaveKbId || '',
+  });
+}
+
+function applyModePatchToEntry(prev, input) {
+  const next = { ...prev };
+  if (input.resetOverrides === true) {
+    next.knowledgeBaseIds = null;
+    next.chatMode = null;
+    next.agentId = null;
+    next.webSearchEnabled = null;
+  }
+  if (typeof input.enabled === 'boolean') next.enabled = input.enabled;
+  if (input.knowledgeBaseIds === null) {
+    next.knowledgeBaseIds = null;
+  } else if (Array.isArray(input.knowledgeBaseIds)) {
+    next.knowledgeBaseIds = [...new Set(input.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
+  }
+  if (input.chatMode === null || input.chatMode === '') {
+    next.chatMode = null;
+  } else if (input.chatMode === 'knowledge' || input.chatMode === 'agent') {
+    next.chatMode = input.chatMode;
+  }
+  if (input.agentId === null) {
+    next.agentId = null;
+  } else if (typeof input.agentId === 'string') {
+    next.agentId = input.agentId.trim();
+  }
+  if (input.webSearchEnabled === null) {
+    next.webSearchEnabled = null;
+  } else if (typeof input.webSearchEnabled === 'boolean') {
+    next.webSearchEnabled = input.webSearchEnabled;
+  }
+  return normalizeSessionEntry(next, Date.now());
+}
+
+function pruneSessionsMap(sessions) {
+  const keys = Object.keys(sessions);
+  if (keys.length <= MAX_MODE_SESSIONS) return sessions;
+  const sorted = keys
+    .map(k => [k, sessions[k]?.updatedAt ?? 0])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_MODE_SESSIONS);
+  const kept = {};
+  for (const [k] of sorted) kept[k] = sessions[k];
+  return kept;
+}
+
+export async function loadModeStore(credentials) {
+  if (!credentials?.readRecord) return normalizeModeStore(null);
   try {
     const record = await credentials.readRecord(MODE_CREDENTIAL);
     if (record?.kind === 'grant' && record.payload && typeof record.payload === 'object') {
-      return normalizeModeState(record.payload);
+      return normalizeModeStore(record.payload);
     }
   } catch {
     // ignore storage read error
   }
-  return normalizeModeState(null);
+  return normalizeModeStore(null);
 }
 
-export async function saveModeState(credentials, patch) {
+export async function loadModeState(credentials, conversationId = '') {
+  const store = await loadModeStore(credentials);
+  return resolveSessionStateFromStore(store, conversationId);
+}
+
+export async function saveModeStorePatch(credentials, patch, conversationId = '') {
   const input = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
-  if (!credentials?.modifyRecord) {
-    return normalizeModeState(input);
-  }
-  let saved = normalizeModeState(null);
-  await credentials.modifyRecord(MODE_CREDENTIAL, current => {
-    const prev = current?.kind === 'grant' && current.payload && typeof current.payload === 'object'
-      ? normalizeModeState(current.payload)
-      : normalizeModeState(null);
-    const next = { ...prev };
-    if (input.resetOverrides === true) {
-      next.knowledgeBaseIds = null;
-      next.chatMode = null;
-      next.agentId = null;
-      next.webSearchEnabled = null;
-    }
-    if (typeof input.enabled === 'boolean') next.enabled = input.enabled;
-    if (input.knowledgeBaseIds === null) {
-      next.knowledgeBaseIds = null;
-    } else if (Array.isArray(input.knowledgeBaseIds)) {
-      next.knowledgeBaseIds = [...new Set(input.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
-    }
-    if (input.chatMode === null || input.chatMode === '') {
-      next.chatMode = null;
-    } else if (input.chatMode === 'knowledge' || input.chatMode === 'agent') {
-      next.chatMode = input.chatMode;
-    }
-    if (input.agentId === null) {
-      next.agentId = null;
-    } else if (typeof input.agentId === 'string') {
-      next.agentId = input.agentId.trim();
-    }
-    if (input.webSearchEnabled === null) {
-      next.webSearchEnabled = null;
-    } else if (typeof input.webSearchEnabled === 'boolean') {
-      next.webSearchEnabled = input.webSearchEnabled;
-    }
+  const explicitKey = normalizeConversationKey(conversationId)
+    || normalizeConversationKey(input.conversationId)
+    || normalizeConversationKey(input.sessionId);
+  const hasSessionFields = input.resetOverrides === true
+    || typeof input.enabled === 'boolean'
+    || input.knowledgeBaseIds === null
+    || Array.isArray(input.knowledgeBaseIds)
+    || input.chatMode === null
+    || input.chatMode === ''
+    || input.chatMode === 'knowledge'
+    || input.chatMode === 'agent'
+    || input.agentId === null
+    || typeof input.agentId === 'string'
+    || input.webSearchEnabled === null
+    || typeof input.webSearchEnabled === 'boolean';
+
+  const applyToStore = (currentStore) => {
+    const nextStore = {
+      version: 2,
+      lastSaveKbId: currentStore.lastSaveKbId,
+      sessions: { ...currentStore.sessions },
+    };
     if (typeof input.lastSaveKbId === 'string') {
-      next.lastSaveKbId = input.lastSaveKbId.trim();
+      nextStore.lastSaveKbId = input.lastSaveKbId.trim();
     }
-    saved = normalizeModeState(next);
-    return { kind: 'grant', payload: saved };
+    if (input.clearAllWebSearch === true) {
+      for (const [k, v] of Object.entries(nextStore.sessions)) {
+        nextStore.sessions[k] = { ...v, webSearchEnabled: null };
+      }
+    }
+    if (hasSessionFields) {
+      const targetKey = explicitKey || DEFAULT_MODE_SESSION_KEY;
+      const prevEntry = nextStore.sessions[targetKey] || normalizeSessionEntry(null, 0);
+      nextStore.sessions[targetKey] = {
+        ...applyModePatchToEntry(prevEntry, input),
+        updatedAt: Date.now(),
+      };
+      nextStore.sessions = pruneSessionsMap(nextStore.sessions);
+    }
+    return nextStore;
+  };
+
+  if (!credentials?.modifyRecord) {
+    const store = applyToStore(normalizeModeStore(null));
+    return {
+      store,
+      state: resolveSessionStateFromStore(store, explicitKey),
+    };
+  }
+
+  let savedStore = normalizeModeStore(null);
+  await credentials.modifyRecord(MODE_CREDENTIAL, current => {
+    const prevStore = current?.kind === 'grant' && current.payload && typeof current.payload === 'object'
+      ? normalizeModeStore(current.payload)
+      : normalizeModeStore(null);
+    savedStore = applyToStore(prevStore);
+    return { kind: 'grant', payload: savedStore };
   });
-  return saved;
+  return {
+    store: savedStore,
+    state: resolveSessionStateFromStore(savedStore, explicitKey),
+  };
+}
+
+export async function saveModeState(credentials, patch, conversationId = '') {
+  const { state } = await saveModeStorePatch(credentials, patch, conversationId);
+  return state;
 }
 
 export async function mediaKey(credentials, create = false) {
@@ -522,7 +661,10 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
         if (typeof getModeState === 'function') {
           const url = new URL(request.url);
           const includeMeta = url.searchParams.get('meta') === '1' || url.searchParams.get('meta') === 'true';
-          const state = await getModeState({ includeMeta, signal: request.signal });
+          const conversationId = normalizeConversationKey(
+            url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
+          );
+          const state = await getModeState({ conversationId, includeMeta, signal: request.signal });
           return jsonRes({ ok: true, ...state });
         }
         return jsonRes({ ok: true, enabled: Boolean(getMode()) });
@@ -538,7 +680,11 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
           return jsonRes({ ok: false, error: 'Invalid mode payload' }, 400);
         }
         if (typeof updateModeState === 'function') {
-          const state = await updateModeState(body);
+          const url = new URL(request.url);
+          const conversationId = normalizeConversationKey(
+            body.conversationId || body.sessionId || url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
+          );
+          const state = await updateModeState(body, { conversationId });
           return jsonRes({ ok: true, ...state });
         }
         const enabled = Boolean(body?.enabled);
