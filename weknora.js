@@ -194,14 +194,32 @@ function referenceImageRows(value) {
   if (!Array.isArray(value)) return [];
   return value.flatMap((image) => {
     if (typeof image?.url !== 'string' || !image.url) return [];
-    return [{ source: image.url, alt: typeof image.caption === 'string' ? image.caption : '' }];
+    const caption = typeof image.caption === 'string' ? image.caption.trim() : '';
+    const ocr = typeof image.ocr_text === 'string' ? image.ocr_text.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    return [{ source: image.url, alt: caption || ocr }];
   });
+}
+
+function isFilenameLikeAlt(alt) {
+  const s = typeof alt === 'string' ? alt.trim() : '';
+  if (!s) return true;
+  return /^(?:[^\s/\\]+\.(?:png|jpe?g|gif|webp|bmp|svg|avif)|image(?:[_-]?\d+)?)$/iu.test(s);
 }
 
 function distinctImages(images) {
   const unique = new Map();
   for (const image of images) {
-    if (!unique.has(image.source) || !unique.get(image.source).alt) unique.set(image.source, image);
+    const prev = unique.get(image.source);
+    if (!prev) {
+      unique.set(image.source, image);
+      continue;
+    }
+    const prevAlt = typeof prev.alt === 'string' ? prev.alt.trim() : '';
+    const nextAlt = typeof image.alt === 'string' ? image.alt.trim() : '';
+    if (!nextAlt) continue;
+    if (!prevAlt || (isFilenameLikeAlt(prevAlt) && !isFilenameLikeAlt(nextAlt))) {
+      unique.set(image.source, image);
+    }
   }
   return [...unique.values()];
 }

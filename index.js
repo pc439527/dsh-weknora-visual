@@ -217,6 +217,7 @@ const TOOL_WIKI_READ_OUTPUT = {
     truncated: { type: 'boolean' },
     outLinks: { type: 'array', items: { type: 'string' } },
     inLinks: { type: 'array', items: { type: 'string' } },
+    images: { type: 'array', items: TOOL_IMAGE_ITEM },
   },
   required: ['knowledgeBase', 'knowledgeBaseId', 'slug', 'title', 'content', 'outLinks', 'inLinks'],
   additionalProperties: false,
@@ -401,13 +402,47 @@ export function parseCommandArgs(rawInput) {
   };
 }
 
+function formatImageLabel(img, index = 0) {
+  const raw = (img?.alt || img?.title || `知识库配图${index + 1}`).replace(/[\r\n|]/g, ' ').trim();
+  return (raw || `知识库配图${index + 1}`).slice(0, 80);
+}
+
+function annotateInlineImageRefs(text, images) {
+  if (typeof text !== 'string' || !text) return text;
+  const imgs = Array.isArray(images) ? images.filter(img => img?.source && img?.shortId) : [];
+  if (!imgs.length) return text;
+  const bySource = new Map(imgs.map((img, i) => [img.source, { img, index: i }]));
+  return text.replace(
+    /(?<!\\)!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>\r\n]+)>|((?:\\.|\([^()\s]*\)|[^()\s\\])+))(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?\s*\)/g,
+    (full, alt, angled, bare) => {
+      const entry = bySource.get(angled ?? bare);
+      if (!entry) return full;
+      const cleanAlt = typeof alt === 'string' ? alt.replace(/[\r\n|]/g, ' ').trim() : '';
+      const label = formatImageLabel({ ...entry.img, alt: entry.img.alt || cleanAlt }, entry.index);
+      return `\n\`\`\`weknora-image\nweknora-image:${entry.img.shortId} | ${label}\n\`\`\`\n`;
+    },
+  );
+}
+
 function formatInlineImageNote(images) {
   const imgs = Array.isArray(images) ? images.filter(img => img?.shortId) : [];
   if (!imgs.length) return '';
-  return `\n\n[知识库原图 — 如需在正文展示配图，请直接在正文对应段落插入下方 \`weknora-image\` 代码块（插件会自动将其渲染为正文高清原图）；严禁使用 Markdown \`![]()\` 语法（会被系统屏蔽显示无法预览），严禁执行 curl/shell 命令去下载图片：]\n${imgs.map((img, i) => {
-    const label = (img.alt || img.title || `知识库配图${i + 1}`).replace(/[\r\n|]/g, ' ').trim().slice(0, 80);
+  const blocks = imgs.map((img, i) => {
+    const label = formatImageLabel(img, i);
     return `\`\`\`weknora-image\nweknora-image:${img.shortId} | ${label}\n\`\`\``;
-  }).join('\n')}`;
+  }).join('\n');
+  return [
+    '',
+    '',
+    '[图文并茂回答要求 / Illustrated Reply Requirement — 必须遵守]',
+    '工具调用面板默认折叠，用户看不到工具内部的缩略图。为了让用户在正文中直接看到图文并茂的回答：',
+    '1. 只要下方知识库原图与回答内容相关，**必须**精选最相关的 1~6 张原图，直接插入到回答正文对应步骤或段落之后（严禁仅在文字中写“见截图/如图”而不嵌图）。',
+    '2. 嵌图**必须**使用下方的 `weknora-image` 代码块格式（前端会自动将其渲染为正文高清原图并支持点击放大），可将 `|` 后面的图注改写为简明中文说明。',
+    '3. **严禁**使用 Markdown `![]()` 语法（会被系统拦截无法预览），**严禁**执行 curl/shell 命令下载图片。',
+    '',
+    '可用知识库原图清单：',
+    blocks,
+  ].join('\n');
 }
 
 function summarizeKb(row, configuredSet) {
@@ -1203,7 +1238,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_search',
-      description: '【用户已主动点亮 WeKnora 知识库开关】本次对话用户明确要求优先查阅其私有 WeKnora 知识库！回答用户的任何问题前，必须先调用此工具检索知识库原文切片，再结合检索结果作答，切勿跳过查库直接凭通用常识回答。[WeKnora KB Mode is ON by user request] ALWAYS call this tool FIRST to retrieve matching chunks from the user’s private WeKnora knowledge base before answering.',
+      description: '【用户已主动点亮 WeKnora 知识库开关】本次对话用户明确要求优先查阅其私有 WeKnora 知识库！回答用户的任何问题前，必须先调用此工具检索知识库原文切片，再结合检索结果作答，切勿跳过查库直接凭通用常识回答。【图文并茂】若返回结果包含知识库原图（weknora-image 代码块），必须在回答正文对应段落直接嵌入相关原图代码块，切勿把图片留在默认折叠的工具调用面板里。[WeKnora KB Mode is ON] ALWAYS call this tool FIRST before answering, and embed relevant returned `weknora-image` blocks directly into your reply body for an illustrated answer.',
       parameters: {
         type: 'object',
         properties: {
@@ -1233,7 +1268,8 @@ export function apply(ctx, config) {
           const blocks = value.results.map((item, idx) => {
             const score = item.score !== undefined ? ` | score: ${item.score.toFixed(3)}` : '';
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
-            return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${item.excerpt}`;
+            const excerpt = annotateInlineImageRefs(item.excerpt, value.images);
+            return `[${idx + 1}] ${item.title || 'Untitled'} (${item.knowledgeBase}${score}${imgs})\n${excerpt}`;
           });
           return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${formatInlineImageNote(value.images)}` }];
         },
@@ -1291,7 +1327,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_ask',
-      description: '【WeKnora 知识库模式已开启】向用户的私有 WeKnora 知识库发起端到端问答并返回综合回答与出处。建议先调用 weknora_search 快速获取原文切片，必要时再调用本工具。Ask the user’s private WeKnora knowledge bases a question and receive a synthesized answer with sources.',
+      description: '【WeKnora 知识库模式已开启】向用户的私有 WeKnora 知识库发起端到端问答并返回综合回答与出处。建议先调用 weknora_search 快速获取原文切片，必要时再调用本工具。【图文并茂】若返回结果包含 weknora-image 代码块，必须在回答正文对应段落直接嵌入相关原图，让用户直接看到图文并茂的回答。Ask the user’s private WeKnora knowledge bases a question and embed returned `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1333,7 +1369,8 @@ export function apply(ctx, config) {
           const sources = value.sources.length ? `\n\nSources:\n${value.sources.map(title => `- ${title}`).join('\n')}` : '';
           const state = value.noMatch ? 'WeKnora returned no matching source.\n' : '';
           const truncated = value.truncated ? '\n\nWeKnora returned a shortened answer.' : '';
-          return [{ type: 'text', text: `${state}${value.answer}${sources}${truncated}${formatInlineImageNote(value.images)}` }];
+          const answer = annotateInlineImageRefs(value.answer, value.images);
+          return [{ type: 'text', text: `${state}${answer}${sources}${truncated}${formatInlineImageNote(value.images)}` }];
         },
         presentationMeta(_args, value) {
           const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
@@ -1447,7 +1484,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_read_chunks',
-      description: '【WeKnora 知识库模式已开启】按 knowledgeId 读取 WeKnora 文档的完整分块原文与内嵌原图，解决检索切片上下文不全的问题。Read ordered chunks and embedded images of a specific WeKnora document by knowledgeId.',
+      description: '【WeKnora 知识库模式已开启】按 knowledgeId 读取 WeKnora 文档的完整分块原文与内嵌原图，解决检索切片上下文不全的问题。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read ordered chunks and embedded images of a specific WeKnora document by knowledgeId, and embed relevant `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1463,7 +1500,7 @@ export function apply(ctx, config) {
         schema: TOOL_CHUNKS_OUTPUT,
         render(_args, value) {
           if (!value.chunks.length) return [{ type: 'text', text: `No chunks found for document ${value.knowledgeId}.` }];
-          const blocks = value.chunks.map(chunk => `[#${chunk.index}] ${chunk.content}`);
+          const blocks = value.chunks.map(chunk => `[#${chunk.index}] ${annotateInlineImageRefs(chunk.content, value.images)}`);
           return [{ type: 'text', text: `${blocks.join('\n\n---\n\n')}${formatInlineImageNote(value.images)}` }];
         },
         presentationMeta(_args, value) {
@@ -1570,7 +1607,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_wiki_read',
-      description: '【WeKnora 知识库模式已开启】阅读指定 WeKnora 知识库的 Wiki 索引页或具体页面全文，并返回双向链接（outLinks / inLinks）用于关联追踪。Read a WeKnora Wiki page (or index when slug is omitted or "index").',
+      description: '【WeKnora 知识库模式已开启】阅读指定 WeKnora 知识库的 Wiki 索引页或具体页面全文，并返回双向链接（outLinks / inLinks）与页面原图用于关联追踪。【图文并茂】若返回结果包含 weknora-image 代码块，回答时必须将相关原图直接嵌入正文对应段落。Read a WeKnora Wiki page (or index when slug is omitted or "index") and embed relevant `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1585,9 +1622,11 @@ export function apply(ctx, config) {
           const outNote = value.outLinks.length ? `\n\nRelated (outLinks): ${value.outLinks.join(', ')}` : '';
           const inNote = value.inLinks.length ? `\nBacklinks (inLinks): ${value.inLinks.join(', ')}` : '';
           const truncNote = value.truncated ? '\n\n[Content truncated]' : '';
-          return [{ type: 'text', text: `# ${value.title} (${value.knowledgeBase} / ${value.slug})\n\n${value.content}${truncNote}${outNote}${inNote}` }];
+          const content = annotateInlineImageRefs(value.content, value.images);
+          return [{ type: 'text', text: `# ${value.title} (${value.knowledgeBase} / ${value.slug})\n\n${content}${truncNote}${outNote}${inNote}${formatInlineImageNote(value.images)}` }];
         },
         presentationMeta(_args, value) {
+          const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
           return {
             kind: 'weknora_wiki_read',
             title: typeof value?.title === 'string' ? value.title : '',
@@ -1595,7 +1634,7 @@ export function apply(ctx, config) {
             knowledgeBase: typeof value?.knowledgeBase === 'string' ? value.knowledgeBase : '',
             outLinks: Array.isArray(value?.outLinks) ? value.outLinks.slice(0, 8) : [],
             inLinks: Array.isArray(value?.inLinks) ? value.inLinks.slice(0, 8) : [],
-            images: [],
+            images,
           };
         },
       },
@@ -1606,9 +1645,23 @@ export function apply(ctx, config) {
           const client = await makeClient();
           const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId);
           const slug = typeof args?.slug === 'string' && args.slug.trim() ? args.slug.trim() : 'index';
-          const res = slug === 'index'
+          const raw = slug === 'index'
             ? await client.getWikiIndex(kbTarget, signal)
             : await client.getWikiPage(kbTarget, slug, signal);
+          const res = await prepareWikiPageResult(raw, ctx.credentials, await computeScope());
+          const seenPaths = new Set();
+          const images = [];
+          for (const img of (res.page?.images ?? [])) {
+            if (!img?.path || seenPaths.has(img.path)) continue;
+            seenPaths.add(img.path);
+            images.push({
+              source: img.source,
+              alt: img.alt || '',
+              path: img.path,
+              ...(res.page?.title ? { title: res.page.title } : {}),
+            });
+          }
+          await registerShortImageUrls(ctx.credentials, images);
           const rawContent = res.page?.content || res.page?.summary || '';
           const MAX_WIKI_CHARS = 24_000;
           const truncated = rawContent.length > MAX_WIKI_CHARS;
@@ -1623,6 +1676,7 @@ export function apply(ctx, config) {
             ...(truncated ? { truncated: true } : {}),
             outLinks: Array.isArray(res.page?.outLinks) ? res.page.outLinks : [],
             inLinks: Array.isArray(res.page?.inLinks) ? res.page.inLinks : [],
+            ...(images.length ? { images } : {}),
           };
         } catch (error) {
           throw new Error(messageFor(error, signal));

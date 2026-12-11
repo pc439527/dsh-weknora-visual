@@ -144,7 +144,7 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   const searchTool = registeredTools.get('weknora_search');
   const sampleSearchValue = {
     query: 'ss4',
-    results: [{ title: 'SS4 手册', excerpt: '传输路径', knowledgeBase: 'PC9527', score: 0.91, imageCount: 1 }],
+    results: [{ title: 'SS4 手册', excerpt: '传输路径\n![ss4_p1.jpg](weknora-image-1)', knowledgeBase: 'PC9527', score: 0.91, imageCount: 1 }],
     images: [{ source: 'weknora-image-1', alt: '传输关系图', path: 'api/weknora-visual/image?token=abc123', shortId: 'a1b2c3d4', shortUrl: '/api/weknora-visual/image?id=a1b2c3d4', title: 'SS4 手册' }],
   };
   const searchMeta = searchTool.output.presentationMeta({ query: 'ss4' }, sampleSearchValue);
@@ -153,7 +153,9 @@ test('registers unique command definitionIds, all routes/tools, and persists set
   assert.equal(searchMeta.images.length, 1);
   assert.equal(searchMeta.images[0].path, 'api/weknora-visual/image?token=abc123');
   const renderedSearch = searchTool.output.render({ query: 'ss4' }, sampleSearchValue);
+  assert.match(renderedSearch[0].text, /图文并茂回答要求/);
   assert.match(renderedSearch[0].text, /```weknora-image\nweknora-image:a1b2c3d4 \| 传输关系图\n```/);
+  assert.doesNotMatch(renderedSearch[0].text, /!\[ss4_p1\.jpg\]\(weknora-image-1\)/);
 
   const saveCmdRes = await registeredCommands.get('weknora-save').handler({ rawInput: '--kb kb-1 hello' });
   assert.equal(saveCmdRes.kind, 'error');
@@ -271,8 +273,8 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
           items: [{
             id: 'c-1',
             chunk_index: 0,
-            content: 'Network diagram ![Topo](resource://topo-1)',
-            image_info: JSON.stringify([{ url: 'resource://topo-1', caption: '拓扑图' }]),
+            content: 'Network diagram ![manual_p11_img2.jpg](resource://topo-1)',
+            image_info: JSON.stringify([{ url: 'resource://topo-1', caption: '拓扑图：核心交换机连接' }]),
           }],
         },
       });
@@ -285,7 +287,7 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     }
     if (u.pathname.endsWith('/knowledge-bases/kb-1/wiki/pages/arch')) {
       return Response.json({
-        page: { slug: 'arch', title: 'Architecture', page_type: 'knowledge', content: '# Arch\nSee [[net]]', out_links: ['net'], in_links: ['index'] },
+        page: { slug: 'arch', title: 'Architecture', page_type: 'knowledge', content: '# Arch\nSee [[net]]\n![架构图](resource://wiki-img-1)', out_links: ['net'], in_links: ['index'] },
       });
     }
     if (u.pathname.endsWith('/knowledge-bases/kb-1/graph-search')) {
@@ -320,18 +322,20 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(chatCalls[3].sessId, 'sess-explicit');
     assert.equal(chatCalls[0].body.web_search_enabled, true);
 
-    // weknora_read_chunks seals embedded images and emits weknora-image fence instructions.
+    // weknora_read_chunks seals embedded images, prefers descriptive VLM captions over filenames, and emits inline weknora-image blocks.
     const chunksTool = registeredTools.get('weknora_read_chunks');
     const chunksVal = await chunksTool.execute({ knowledgeId: 'doc-1' }, {});
     assert.equal(chunksVal.images.length, 1);
+    assert.equal(chunksVal.images[0].alt, '拓扑图：核心交换机连接');
     assert.match(chunksVal.images[0].shortId, /^[a-f0-9]{8}$/);
     const chunksRendered = chunksTool.output.render({ knowledgeId: 'doc-1' }, chunksVal);
-    assert.match(chunksRendered[0].text, /```weknora-image\nweknora-image:[a-f0-9]{8} \| /);
+    assert.match(chunksRendered[0].text, /```weknora-image\nweknora-image:[a-f0-9]{8} \| 拓扑图：核心交换机连接\n```/);
+    assert.doesNotMatch(chunksRendered[0].text, /!\[manual_p11_img2\.jpg\]\(weknora-image-1\)/);
     const chunksMeta = chunksTool.output.presentationMeta({ knowledgeId: 'doc-1' }, chunksVal);
     assert.equal(chunksMeta.kind, 'weknora_chunks');
     assert.equal(chunksMeta.images.length, 1);
 
-    // weknora_wiki_list, weknora_wiki_read, and weknora_graph_search
+    // weknora_wiki_list, weknora_wiki_read (with sealed inline images), and weknora_graph_search
     const wikiListVal = await registeredTools.get('weknora_wiki_list').execute({}, {});
     assert.equal(wikiListVal.total, 1);
     assert.equal(wikiListVal.pages[0].slug, 'arch');
@@ -340,7 +344,13 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     const wikiReadVal = await wikiReadTool.execute({ slug: 'arch' }, {});
     assert.equal(wikiReadVal.title, 'Architecture');
     assert.deepEqual(wikiReadVal.outLinks, ['net']);
-    assert.equal(wikiReadTool.output.presentationMeta({}, wikiReadVal).kind, 'weknora_wiki_read');
+    assert.equal(wikiReadVal.images.length, 1);
+    assert.match(wikiReadVal.images[0].shortId, /^[a-f0-9]{8}$/);
+    const wikiRendered = wikiReadTool.output.render({ slug: 'arch' }, wikiReadVal);
+    assert.match(wikiRendered[0].text, /```weknora-image\nweknora-image:[a-f0-9]{8} \| 架构图\n```/);
+    const wikiMeta = wikiReadTool.output.presentationMeta({}, wikiReadVal);
+    assert.equal(wikiMeta.kind, 'weknora_wiki_read');
+    assert.equal(wikiMeta.images.length, 1);
 
     const graphTool = registeredTools.get('weknora_graph_search');
     const graphVal = await graphTool.execute({ query: 'SAP' }, {});

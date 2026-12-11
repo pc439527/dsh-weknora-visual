@@ -217,14 +217,18 @@ window.__ModuleLoader__.load({
       .weknora-tool-thumb-cap { font-size: 11px; color: var(--dsw-alias-label-caption);
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-hidden-fence { display: none !important; }
-      .weknora-inline-gallery { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+      .weknora-inline-gallery { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; align-items: flex-start; }
       .weknora-inline-figure { margin: 0; display: inline-grid; gap: 6px; padding: 8px;
-        max-inline-size: min(560px, 100%);
+        max-inline-size: min(620px, 100%);
         border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
-        background: var(--dsw-alias-markdown-code-block); }
-      .weknora-inline-figure img { display: block; max-inline-size: 100%; max-block-size: 380px;
-        border-radius: 6px; object-fit: contain; cursor: zoom-in; }
-      .weknora-inline-figure figcaption { font-size: 12px; color: var(--dsw-alias-label-caption);
+        background: var(--dsw-alias-markdown-code-block);
+        transition: border-color 150ms ease, box-shadow 150ms ease; }
+      .weknora-inline-figure:hover {
+        border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 28%, var(--dsw-alias-border-l1));
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06); }
+      .weknora-inline-figure img { display: block; max-inline-size: 100%; max-block-size: 420px;
+        border-radius: 6px; object-fit: contain; cursor: zoom-in; background: rgba(255, 255, 255, 0.02); }
+      .weknora-inline-figure figcaption { font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-caption);
         overflow-wrap: anywhere; }
       .weknora-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
       .weknora-badge { display: inline-flex; align-items: center; padding: 1px 7px; font-size: 12px;
@@ -3495,9 +3499,9 @@ window.__ModuleLoader__.load({
     }
 
     function installInlineImageObserver() {
-      const LINE_RE = /^weknora-image:([a-f0-9]{8,16})(?:\s*\|\s*(.*))?$/u;
+      const LINE_RE = /^(?:[-*]\s+)?weknora-image\s*:\s*([a-f0-9]{8,16})(?:\s*\|\s*(.*))?$/iu;
       const BLOCK_SELECTOR = '.md-code-block, .code-block, .code-block-small, pre';
-      const SKIP_SELECTOR = '[data-composer-seat], [data-composer-input], textarea, [contenteditable="true"], .weknora-inline-gallery';
+      const SKIP_SELECTOR = '[data-composer-seat], [data-composer-input], textarea, [contenteditable="true"], .weknora-inline-gallery, .weknora-tool-card';
 
       function openLightbox(src, caption) {
         const dialog = document.createElement('dialog');
@@ -3520,24 +3524,20 @@ window.__ModuleLoader__.load({
       }
 
       function parseFenceItems(text) {
-        if (typeof text !== 'string' || !text.includes('weknora-image:')) return null;
+        if (typeof text !== 'string' || !/weknora-image\s*:/i.test(text)) return null;
         const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         if (!lines.length) return null;
         const items = [];
         for (const line of lines) {
           const m = LINE_RE.exec(line);
           if (!m) return null;
-          items.push({ id: m[1], caption: (m[2] || '').trim() });
+          items.push({ id: m[1].toLowerCase(), caption: (m[2] || '').trim() });
         }
         return items;
       }
 
-      function hydrateBlock(codeEl) {
-        if (!codeEl || codeEl.closest(SKIP_SELECTOR)) return;
-        const items = parseFenceItems(codeEl.textContent || '');
-        if (!items || !items.length) return;
-        const container = codeEl.closest(BLOCK_SELECTOR) || codeEl;
-        if (container.closest(SKIP_SELECTOR)) return;
+      function mountGalleryAfter(container, items) {
+        if (!container || container.closest(SKIP_SELECTOR)) return;
         const sig = items.map(i => `${i.id}:${i.caption}`).join('|');
         if (container.dataset.weknoraInlineSig === sig) return;
         container.dataset.weknoraInlineSig = sig;
@@ -3556,6 +3556,7 @@ window.__ModuleLoader__.load({
           const img = document.createElement('img');
           img.src = src;
           img.alt = item.caption || 'WeKnora 图片';
+          img.title = item.caption ? `${item.caption}（点击查看大图）` : '点击查看大图';
           img.loading = 'lazy';
           img.decoding = 'async';
           img.addEventListener('click', () => openLightbox(src, item.caption));
@@ -3576,14 +3577,52 @@ window.__ModuleLoader__.load({
         container.insertAdjacentElement('afterend', gallery);
       }
 
+      function hydrateBlock(codeEl) {
+        if (!codeEl || codeEl.closest(SKIP_SELECTOR)) return;
+        const items = parseFenceItems(codeEl.textContent || '');
+        if (!items || !items.length) return;
+        const container = codeEl.closest(BLOCK_SELECTOR) || codeEl;
+        mountGalleryAfter(container, items);
+      }
+
+      function hydrateInlineCode(codeEl) {
+        if (!codeEl || codeEl.closest(SKIP_SELECTOR) || codeEl.closest('pre, [data-code-block-content]')) return;
+        const items = parseFenceItems(codeEl.textContent || '');
+        if (!items || !items.length) return;
+        const parentP = codeEl.parentElement?.tagName === 'P' ? codeEl.parentElement : null;
+        const soleInParagraph = parentP
+          && parentP.children.length === 1
+          && (parentP.textContent || '').trim() === (codeEl.textContent || '').trim();
+        mountGalleryAfter(soleInParagraph ? parentP : codeEl, items);
+      }
+
+      function hydrateBareParagraph(pEl) {
+        if (!pEl || pEl.closest(SKIP_SELECTOR) || pEl.classList.contains('weknora-hidden-fence')) return;
+        for (const child of pEl.children) {
+          if (child.tagName !== 'BR') return;
+        }
+        const rawText = pEl.innerText ?? pEl.textContent ?? '';
+        const items = parseFenceItems(rawText);
+        if (!items || !items.length) return;
+        mountGalleryAfter(pEl, items);
+      }
+
       function scan(root) {
         if (!root || root.nodeType !== 1 || !root.isConnected) return;
         if (root.matches?.('pre code, [data-code-block-content]')) {
           hydrateBlock(root);
           return;
         }
-        const nodes = root.querySelectorAll('pre code, [data-code-block-content]');
-        for (const node of nodes) hydrateBlock(node);
+        if (root.matches?.('code')) {
+          hydrateInlineCode(root);
+          return;
+        }
+        if (root.matches?.('p')) {
+          hydrateBareParagraph(root);
+        }
+        for (const node of root.querySelectorAll('pre code, [data-code-block-content]')) hydrateBlock(node);
+        for (const node of root.querySelectorAll('code')) hydrateInlineCode(node);
+        for (const node of root.querySelectorAll('p')) hydrateBareParagraph(node);
       }
 
       let raf = 0;
