@@ -119,6 +119,9 @@ export async function saveSettings(credentials, patch) {
         ...patch.workbenchActions,
       });
     }
+    if (typeof patch.workbenchNotice === 'string') {
+      next.workbenchNotice = patch.workbenchNotice.trim().slice(0, 300);
+    }
     saved = next;
     return { kind: 'grant', payload: next };
   });

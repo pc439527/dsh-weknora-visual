@@ -534,6 +534,7 @@ export function apply(ctx, config) {
       webSearchEnabled: typeof saved.webSearchEnabled === 'boolean' ? saved.webSearchEnabled : Boolean(config.webSearchEnabled),
       allowWrite: typeof saved.allowWrite === 'boolean' ? saved.allowWrite : Boolean(config.allowWrite),
       workbenchActions: normalizeWorkbenchActions(saved.workbenchActions),
+      workbenchNotice: typeof saved.workbenchNotice === 'string' ? saved.workbenchNotice : '',
       requestTimeoutMs: saved.requestTimeoutMs ?? config.requestTimeoutMs ?? 30_000,
       chatTimeoutMs: saved.chatTimeoutMs ?? config.chatTimeoutMs ?? 180_000,
       streamIdleTimeoutMs: saved.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? 60_000,
@@ -604,6 +605,7 @@ export function apply(ctx, config) {
       webSearchEnabled: effective.webSearchEnabled,
       allowWrite: effective.allowWrite,
       workbenchActions: effective.workbenchActions,
+      workbenchNotice: effective.workbenchNotice,
       requestTimeoutMs: effective.requestTimeoutMs,
       chatTimeoutMs: effective.chatTimeoutMs,
       streamIdleTimeoutMs: effective.streamIdleTimeoutMs,
@@ -792,6 +794,7 @@ export function apply(ctx, config) {
             return {
               knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
               workbenchActions: effective.workbenchActions,
+              workbenchNotice: effective.workbenchNotice,
             };
           }
           if (action === 'docs') {

@@ -107,6 +107,8 @@ window.__ModuleLoader__.load({
         wbActManageTags: 'Tag Management & Batch Tagging',
         wbActDownload: 'Download Original File',
         wbActDelete: 'Delete Operations (Docs / FAQ / Tags / Batch Delete)',
+        wbNoticeField: 'Workbench Top Notice (Optional)',
+        wbNoticePlaceholder: 'e.g. Please do not upload confidential files. Leave empty to hide.',
         saveToKb: 'Save to KB', savingToKb: 'Saving…', savedToKb: 'Saved to', saveKbSelect: 'Target Base', saveTitleLabel: 'Note Title', saveConfirm: 'Save Note',
         chunksToolTitle: 'WeKnora Document Chunks', wikiToolTitle: 'WeKnora Wiki', graphToolTitle: 'WeKnora Knowledge Graph',
         chunksCount: 'chunks', outLinksLabel: 'Links', inLinksLabel: 'Backlinks',
@@ -214,6 +216,8 @@ window.__ModuleLoader__.load({
         wbActManageTags: '标签管理（含批量打标）',
         wbActDownload: '下载原文件',
         wbActDelete: '删除操作（删除文档 / FAQ / 标签 / 批量删除）',
+        wbNoticeField: '工作台顶部文字通知（可选）',
+        wbNoticePlaceholder: '例如：请勿上传涉密文档，每周五晚例行维护；留空则不显示',
         saveToKb: '存入知识库', savingToKb: '正在存入…', savedToKb: '已存入', saveKbSelect: '目标知识库', saveTitleLabel: '笔记标题', saveConfirm: '确认入库',
         chunksToolTitle: 'WeKnora 文档分块', wikiToolTitle: 'WeKnora Wiki 页面', graphToolTitle: 'WeKnora 知识图谱',
         chunksCount: '个分块', outLinksLabel: '关联页面', inLinksLabel: '反向链接',
@@ -390,6 +394,13 @@ window.__ModuleLoader__.load({
         padding: 10px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1); flex: none; }
       .weknora-wb-crumb { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; min-inline-size: 0; }
       .weknora-wb-crumb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 200px; }
+      .weknora-wb-notice { flex: 1 1 180px; max-inline-size: 540px; min-inline-size: 0;
+        display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px;
+        border: 1px solid color-mix(in srgb, #f59e0b 38%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, #f59e0b 10%, transparent);
+        color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.35; }
+      .weknora-wb-notice svg { flex: none; color: #d97706; }
+      .weknora-wb-notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-wb-shell { display: flex; flex: 1; min-block-size: 0; overflow: hidden; }
       .weknora-wb-tree-pane { width: 224px; flex: none; display: flex; flex-direction: column; min-block-size: 0;
         border-inline-end: 1px solid var(--dsw-alias-border-l1);
@@ -1892,6 +1903,7 @@ window.__ModuleLoader__.load({
       const [webSearchEnabled, setWebSearchEnabled] = useState(false);
       const [allowWrite, setAllowWrite] = useState(false);
       const [workbenchActions, setWorkbenchActions] = useState({ ...DEFAULT_WORKBENCH_ACTIONS });
+      const [workbenchNotice, setWorkbenchNotice] = useState('');
       const [requestTimeoutMs, setRequestTimeoutMs] = useState(30000);
       const [chatTimeoutMs, setChatTimeoutMs] = useState(180000);
       const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
@@ -1918,6 +1930,7 @@ window.__ModuleLoader__.load({
         if (s.workbenchActions && typeof s.workbenchActions === 'object') {
           setWorkbenchActions({ ...DEFAULT_WORKBENCH_ACTIONS, ...s.workbenchActions });
         }
+        setWorkbenchNotice(typeof s.workbenchNotice === 'string' ? s.workbenchNotice : '');
         if (typeof s.requestTimeoutMs === 'number') setRequestTimeoutMs(s.requestTimeoutMs);
         if (typeof s.chatTimeoutMs === 'number') setChatTimeoutMs(s.chatTimeoutMs);
         if (typeof s.streamIdleTimeoutMs === 'number') setStreamIdleTimeoutMs(s.streamIdleTimeoutMs);
@@ -1964,6 +1977,7 @@ window.__ModuleLoader__.load({
             webSearchEnabled,
             allowWrite,
             workbenchActions,
+            workbenchNotice: workbenchNotice.trim(),
             requestTimeoutMs: Number.parseInt(String(requestTimeoutMs), 10) || 30000,
             chatTimeoutMs: Number.parseInt(String(chatTimeoutMs), 10) || 180000,
             streamIdleTimeoutMs: Number.parseInt(String(streamIdleTimeoutMs), 10) || 60000,
@@ -2213,6 +2227,17 @@ window.__ModuleLoader__.load({
                   h('strong', null, t(labelKey)),
                 ),
               );
+            }),
+          ),
+          h('div', { className: 'weknora-field' },
+            h('label', null, t('wbNoticeField')),
+            h('input', {
+              className: 'weknora-input',
+              type: 'text',
+              maxLength: 300,
+              value: workbenchNotice,
+              placeholder: t('wbNoticePlaceholder'),
+              onChange: e => setWorkbenchNotice(e.target.value),
             }),
           ),
         ),
@@ -2997,6 +3022,7 @@ window.__ModuleLoader__.load({
       const [submitting, setSubmitting] = useState(false);
       const [dragging, setDragging] = useState(false);
       const [wbActions, setWbActions] = useState({ ...DEFAULT_WORKBENCH_ACTIONS });
+      const [wbNotice, setWbNotice] = useState('');
       const [treeOpen, setTreeOpen] = useState(true);
       const [kbTreeQuery, setKbTreeQuery] = useState('');
       const [groupByPrefix, setGroupByPrefix] = useState(true);
@@ -3040,6 +3066,9 @@ window.__ModuleLoader__.load({
           setKbs(list);
           if (data.workbenchActions && typeof data.workbenchActions === 'object') {
             setWbActions({ ...DEFAULT_WORKBENCH_ACTIONS, ...data.workbenchActions });
+          }
+          if (typeof data.workbenchNotice === 'string') {
+            setWbNotice(data.workbenchNotice);
           }
           if (list.length > 0) {
             const nextId = preferredId && list.some(k => k.id === preferredId)
@@ -3650,6 +3679,13 @@ window.__ModuleLoader__.load({
                 }, t('wbTabGraph')),
               ),
             ),
+          ),
+          wbNotice && h('div', { className: 'weknora-wb-notice', role: 'status', title: wbNotice },
+            h('svg', {
+              width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+              strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+            }, h('path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }), h('path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' })),
+            h('span', { className: 'weknora-wb-notice-text' }, wbNotice),
           ),
           h('div', { className: 'weknora-row' },
             hasProcessingDocs && wbTab === 'docs' && h('span', { className: 'weknora-badge weknora-badge-ok' }, t('wbAutoPolling')),
