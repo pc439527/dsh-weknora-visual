@@ -168,6 +168,7 @@ function normalizeSessionEntry(raw, fallbackTime = 0) {
     agentId: norm.agentId,
     webSearchEnabled: norm.webSearchEnabled,
     updatedAt,
+    ...(raw?.pendingDraft === true ? { pendingDraft: true } : {}),
   };
 }
 
@@ -308,12 +309,37 @@ export async function saveModeStorePatch(credentials, patch, conversationId = ''
       }
     }
     if (hasSessionFields) {
+      const now = Date.now();
       const targetKey = explicitKey || DEFAULT_MODE_SESSION_KEY;
       const prevEntry = nextStore.sessions[targetKey] || normalizeSessionEntry(null, 0);
-      nextStore.sessions[targetKey] = {
+      const nextEntry = {
         ...applyModePatchToEntry(prevEntry, input),
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
+      delete nextEntry.pendingDraft;
+      if (!explicitKey) {
+        nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = {
+          ...nextEntry,
+          ...(nextEntry.enabled ? { pendingDraft: true } : {}),
+        };
+      } else {
+        nextStore.sessions[targetKey] = nextEntry;
+        if (input.syncDefault !== false) {
+          nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = { ...nextEntry };
+        }
+      }
+      nextStore.sessions = pruneSessionsMap(nextStore.sessions);
+    } else if (input.activateSession === true) {
+      const now = Date.now();
+      const sourceEntry = explicitKey && nextStore.sessions[explicitKey]
+        ? nextStore.sessions[explicitKey]
+        : normalizeSessionEntry(null, now);
+      const synced = {
+        ...normalizeSessionEntry(sourceEntry, now),
+        updatedAt: now,
+      };
+      delete synced.pendingDraft;
+      nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = synced;
       nextStore.sessions = pruneSessionsMap(nextStore.sessions);
     }
     return nextStore;
@@ -661,10 +687,11 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
         if (typeof getModeState === 'function') {
           const url = new URL(request.url);
           const includeMeta = url.searchParams.get('meta') === '1' || url.searchParams.get('meta') === 'true';
+          const activate = url.searchParams.get('activate') === '1' || url.searchParams.get('activate') === 'true';
           const conversationId = normalizeConversationKey(
             url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
           );
-          const state = await getModeState({ conversationId, includeMeta, signal: request.signal });
+          const state = await getModeState({ conversationId, includeMeta, activate, signal: request.signal });
           return jsonRes({ ok: true, ...state });
         }
         return jsonRes({ ok: true, enabled: Boolean(getMode()) });

@@ -83,6 +83,7 @@ const TOOL_SEARCH_OUTPUT = {
   type: 'object',
   properties: {
     query: { type: 'string' },
+    knowledgeBases: { type: 'array', items: { type: 'string' } },
     results: {
       type: 'array',
       items: {
@@ -475,14 +476,19 @@ function safeNormalizeUrl(value) {
 function extractConversationKey(source) {
   if (!source || typeof source !== 'object') return '';
   const raw = source.conversationId
+    || source.convId
     || source.sessionId
     || source.threadId
     || source.chatId
     || source.conversation?.id
     || source.session?.id
     || source.thread?.id
+    || source.chat?.id
     || source.context?.conversationId
     || source.context?.sessionId
+    || source.context?.id
+    || source.meta?.conversationId
+    || source.meta?.sessionId
     || '';
   return normalizeConversationKey(raw);
 }
@@ -518,10 +524,23 @@ export function apply(ctx, config) {
     return modeStore;
   };
 
+  const PENDING_DRAFT_TTL_MS = 60_000;
+
   const getSessionModeState = async (convKey = '') => {
     const store = await ensureModeStoreLoaded();
-    const key = normalizeConversationKey(convKey) || DEFAULT_MODE_SESSION_KEY;
-    const entry = store.sessions?.[key];
+    const key = normalizeConversationKey(convKey);
+    let entry;
+    if (key) {
+      entry = store.sessions?.[key];
+      if (!entry) {
+        const def = store.sessions?.[DEFAULT_MODE_SESSION_KEY];
+        if (def?.pendingDraft === true && (Date.now() - (def.updatedAt || 0)) <= PENDING_DRAFT_TTL_MS) {
+          entry = def;
+        }
+      }
+    } else {
+      entry = store.sessions?.[DEFAULT_MODE_SESSION_KEY];
+    }
     return normalizeModeState({
       ...(entry || {}),
       lastSaveKbId: store.lastSaveKbId || '',
@@ -1001,8 +1020,13 @@ export function apply(ctx, config) {
     }),
   }), 'WeKnora workbench route');
 
-  const buildModePayload = async ({ conversationId = '', includeMeta = false, signal } = {}) => {
+  const buildModePayload = async ({ conversationId = '', includeMeta = false, activate = false, signal } = {}) => {
     const convKey = normalizeConversationKey(conversationId);
+    if (activate) {
+      const updated = await saveModeStorePatch(ctx.credentials, { activateSession: true }, convKey);
+      modeStore = updated.store;
+      modeStoreLoaded = true;
+    }
     const state = await getSessionModeState(convKey);
     const effective = await getEffectiveConfig();
     const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
@@ -1343,7 +1367,9 @@ export function apply(ctx, config) {
       output: {
         schema: TOOL_SEARCH_OUTPUT,
         render(_args, value) {
-          if (!value.results.length) return [{ type: 'text', text: `No matching chunks found in WeKnora for "${value.query}".` }];
+          const kbNames = Array.isArray(value.knowledgeBases) ? value.knowledgeBases.filter(Boolean) : [];
+          const kbNote = kbNames.length ? ` (${kbNames.join(', ')})` : '';
+          if (!value.results.length) return [{ type: 'text', text: `No matching chunks found in WeKnora${kbNote} for "${value.query}".` }];
           const blocks = value.results.map((item, idx) => {
             const score = item.score !== undefined ? ` | score: ${item.score.toFixed(3)}` : '';
             const imgs = item.imageCount ? ` | images: ${item.imageCount}` : '';
@@ -1355,9 +1381,13 @@ export function apply(ctx, config) {
         presentationMeta(_args, value) {
           const results = Array.isArray(value?.results) ? value.results : [];
           const images = Array.isArray(value?.images) ? value.images.filter(img => img?.path) : [];
+          const kbNames = Array.isArray(value?.knowledgeBases) && value.knowledgeBases.length
+            ? value.knowledgeBases.filter(Boolean)
+            : [...new Set(results.map(r => r?.knowledgeBase).filter(Boolean))];
           return {
             kind: 'weknora_search',
             query: typeof value?.query === 'string' ? value.query : '',
+            knowledgeBase: kbNames.slice(0, 3).join(' / '),
             resultCount: results.length,
             sources: [...new Set(results.map(r => r?.title).filter(Boolean))].slice(0, 6),
             images,
@@ -1391,8 +1421,12 @@ export function apply(ctx, config) {
             }
           }
           await registerShortImageUrls(ctx.credentials, images);
+          const searchedKbs = Array.isArray(result.knowledgeBases)
+            ? result.knowledgeBases.map(kb => kb?.name || kb?.id).filter(Boolean)
+            : [];
           return {
             query: result.query,
+            ...(searchedKbs.length ? { knowledgeBases: searchedKbs } : {}),
             results: result.results.map(item => ({
               title: item.title,
               excerpt: item.excerpt,

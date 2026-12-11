@@ -787,13 +787,14 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function fetchState(withMeta = false, { silent = false, targetSessionId = activeSessionIdRef.current, metaOnly = false } = {}) {
+      async function fetchState(withMeta = false, { silent = false, targetSessionId = activeSessionIdRef.current, metaOnly = false, activate = false } = {}) {
         const seq = requestSeqRef.current;
         if (withMeta && !silent) setLoadingMeta(true);
         try {
           const qs = new URLSearchParams();
           if (targetSessionId) qs.set('conversationId', targetSessionId);
           if (withMeta) qs.set('meta', '1');
+          if (activate) qs.set('activate', '1');
           const query = qs.toString();
           const res = await fetch(`api/weknora-visual/mode${query ? `?${query}` : ''}`, { credentials: 'same-origin' });
           const data = await res.json();
@@ -811,12 +812,12 @@ window.__ModuleLoader__.load({
         prevSessionIdRef.current = sessionId;
         requestSeqRef.current += 1;
         if (!sessionId) {
-          // Blank new conversation (not yet assigned a sessionId): keep local default OFF state without touching server.
+          // Blank new conversation (not yet assigned a sessionId): reset local & backend active fallback to clean OFF state.
           draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
           setEnabled(false);
           setOverrides({ ...EMPTY_MODE_OVERRIDES });
           setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
-          fetchState(true, { silent: true, targetSessionId: '', metaOnly: true });
+          fetchState(true, { silent: true, targetSessionId: '', metaOnly: true, activate: true });
           return;
         }
         if (prevId === '' && draftStateRef.current.dirty) {
@@ -833,12 +834,12 @@ window.__ModuleLoader__.load({
           fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
           return;
         }
-        // Switched to an existing conversation: reset stale UI first, then load this conversation's isolated state.
+        // Switched to an existing conversation: reset stale UI first, then load & activate this conversation's isolated state.
         draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
         setEnabled(false);
         setOverrides({ ...EMPTY_MODE_OVERRIDES });
         setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
-        fetchState(false, { targetSessionId: sessionId });
+        fetchState(false, { targetSessionId: sessionId, activate: true });
         fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
       }, [sessionId]);
 
@@ -937,16 +938,35 @@ window.__ModuleLoader__.load({
 
       async function patchMode(patch, explicitSessionId) {
         const targetId = explicitSessionId !== undefined ? explicitSessionId : activeSessionIdRef.current;
+        requestSeqRef.current += 1;
         if (!targetId) {
-          // Blank new conversation: store locally until DSH assigns a real sessionId.
+          // Blank new conversation: keep local draft for session binding AND sync to server default slot immediately so the first turn never races.
           const nextDraft = applyDraftPatch(draftStateRef.current, patch);
           draftStateRef.current = nextDraft;
           setEnabled(nextDraft.enabled);
           setOverrides(nextDraft.overrides);
           setEffective(buildEffectiveFromDraft(defaultsRef.current, nextDraft.overrides, webSearchAvailableRef.current));
+          setSyncing(true);
+          try {
+            await fetch('api/weknora-visual/mode', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                enabled: nextDraft.enabled,
+                knowledgeBaseIds: nextDraft.overrides.knowledgeBaseIds,
+                chatMode: nextDraft.overrides.chatMode,
+                agentId: nextDraft.overrides.agentId,
+                webSearchEnabled: nextDraft.overrides.webSearchEnabled,
+              }),
+            });
+          } catch {
+            // ignore
+          } finally {
+            setSyncing(false);
+          }
           return;
         }
-        requestSeqRef.current += 1;
         setSyncing(true);
         try {
           const res = await fetch('api/weknora-visual/mode', {
@@ -4303,7 +4323,7 @@ window.__ModuleLoader__.load({
     }
 
     function installInlineImageObserver() {
-      const LINE_RE = /^(?:[-*]\s+)?weknora-image\s*:\s*([a-f0-9]{8,16})(?:\s*\|\s*(.*))?$/iu;
+      const LINE_RE = /^(?:(?:[-*•]|\d+[.)])\s+)?weknora-image\s*[:：]\s*([a-f0-9]{8,16})(?:\s*[|｜]\s*(.*))?$/iu;
       const BLOCK_SELECTOR = '.md-code-block, .code-block, .code-block-small, pre';
       const SKIP_SELECTOR = '[data-composer-seat], [data-composer-input], textarea, [contenteditable="true"], .weknora-inline-gallery, .weknora-tool-card';
 
@@ -4328,7 +4348,7 @@ window.__ModuleLoader__.load({
       }
 
       function parseFenceItems(text) {
-        if (typeof text !== 'string' || !/weknora-image\s*:/i.test(text)) return null;
+        if (typeof text !== 'string' || !/weknora-image\s*[:：]/i.test(text)) return null;
         const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
         if (!lines.length) return null;
         const items = [];
@@ -4340,13 +4360,32 @@ window.__ModuleLoader__.load({
         return items;
       }
 
-      function mountGalleryAfter(container, items) {
+      function extractLineItems(text) {
+        if (typeof text !== 'string' || !/weknora-image\s*[:：]/i.test(text)) return null;
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (!lines.length) return null;
+        const items = [];
+        let matchedCount = 0;
+        for (const line of lines) {
+          const m = LINE_RE.exec(line);
+          if (m) {
+            matchedCount += 1;
+            items.push({ id: m[1].toLowerCase(), caption: (m[2] || '').trim() });
+          }
+        }
+        if (!items.length) return null;
+        return { items, allMatched: matchedCount === lines.length };
+      }
+
+      function mountGalleryAfter(container, items, { hideContainer = true } = {}) {
         if (!container || container.closest(SKIP_SELECTOR)) return;
         const sig = items.map(i => `${i.id}:${i.caption}`).join('|');
-        if (container.dataset.weknoraInlineSig === sig) return;
-        container.dataset.weknoraInlineSig = sig;
-        container.classList.add('weknora-hidden-fence');
         const next = container.nextElementSibling;
+        const hasMountedGallery = Boolean(next && next.classList.contains('weknora-inline-gallery') && next.dataset.weknoraOwnerSig === sig);
+        const hiddenOk = !hideContainer || container.classList.contains('weknora-hidden-fence');
+        if (container.dataset.weknoraInlineSig === sig && hasMountedGallery && hiddenOk) return;
+        container.dataset.weknoraInlineSig = sig;
+        if (hideContainer) container.classList.add('weknora-hidden-fence');
         if (next && next.classList.contains('weknora-inline-gallery') && next.dataset.weknoraOwnerSig) {
           next.remove();
         }
@@ -4386,7 +4425,7 @@ window.__ModuleLoader__.load({
         const items = parseFenceItems(codeEl.textContent || '');
         if (!items || !items.length) return;
         const container = codeEl.closest(BLOCK_SELECTOR) || codeEl;
-        mountGalleryAfter(container, items);
+        mountGalleryAfter(container, items, { hideContainer: true });
       }
 
       function hydrateInlineCode(codeEl) {
@@ -4397,7 +4436,7 @@ window.__ModuleLoader__.load({
         const soleInParagraph = parentP
           && parentP.children.length === 1
           && (parentP.textContent || '').trim() === (codeEl.textContent || '').trim();
-        mountGalleryAfter(soleInParagraph ? parentP : codeEl, items);
+        mountGalleryAfter(soleInParagraph ? parentP : codeEl, items, { hideContainer: true });
       }
 
       function hydrateBareParagraph(pEl) {
@@ -4406,9 +4445,21 @@ window.__ModuleLoader__.load({
           if (child.tagName !== 'BR') return;
         }
         const rawText = pEl.innerText ?? pEl.textContent ?? '';
-        const items = parseFenceItems(rawText);
-        if (!items || !items.length) return;
-        mountGalleryAfter(pEl, items);
+        const extracted = extractLineItems(rawText);
+        if (!extracted) return;
+        mountGalleryAfter(pEl, extracted.items, { hideContainer: extracted.allMatched });
+      }
+
+      function hydrateBareListItem(liEl) {
+        if (!liEl || liEl.closest(SKIP_SELECTOR) || liEl.classList.contains('weknora-hidden-fence')) return;
+        if (liEl.querySelector('pre, code, p, .weknora-inline-gallery')) return;
+        for (const child of liEl.children) {
+          if (child.tagName !== 'BR') return;
+        }
+        const rawText = liEl.innerText ?? liEl.textContent ?? '';
+        const extracted = extractLineItems(rawText);
+        if (!extracted) return;
+        mountGalleryAfter(liEl, extracted.items, { hideContainer: extracted.allMatched });
       }
 
       function scan(root) {
@@ -4424,9 +4475,13 @@ window.__ModuleLoader__.load({
         if (root.matches?.('p')) {
           hydrateBareParagraph(root);
         }
+        if (root.matches?.('li')) {
+          hydrateBareListItem(root);
+        }
         for (const node of root.querySelectorAll('pre code, [data-code-block-content]')) hydrateBlock(node);
         for (const node of root.querySelectorAll('code')) hydrateInlineCode(node);
         for (const node of root.querySelectorAll('p')) hydrateBareParagraph(node);
+        for (const node of root.querySelectorAll('li')) hydrateBareListItem(node);
       }
 
       let raf = 0;

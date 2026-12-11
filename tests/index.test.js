@@ -600,3 +600,119 @@ test('isolates KB selection, chat mode, agent, and toggle across concurrent conv
     globalThis.fetch = origFetch;
   }
 });
+
+test('syncs active conversation to fallback slot when toolCtx omits conversationId and eliminates blank-chat race', async () => {
+  const registeredRoutes = new Map();
+  const registeredTools = new Map();
+  const store = new Map([
+    // Simulate a legacy v1 mode state frozen on an old KB before upgrading to v2.
+    ['weknora-visual/mode-state', { kind: 'grant', payload: { enabled: true, knowledgeBaseIds: ['kb-old'] } }],
+  ]);
+
+  const ctx = {
+    logger: { info() {}, warn() {} },
+    connection: {
+      browserPeer: 'browser-peer',
+      admit: ({ headers }) => (headers.get('cookie') === 'owner' ? { peer: 'browser-peer' } : { rejection: 403 }),
+      fetch: {
+        register: (def) => {
+          registeredRoutes.set(def.path, def);
+          return () => registeredRoutes.delete(def.path);
+        },
+      },
+    },
+    credentials: {
+      readRecord: async (name) => store.get(name) ?? null,
+      modifyRecord: async (name, fn) => {
+        const next = fn(store.get(name) ?? null);
+        if (next !== undefined) store.set(name, next);
+      },
+    },
+    commands: { register: () => () => {} },
+    tools: {
+      register: (def) => {
+        registeredTools.set(def.name, def);
+        return () => registeredTools.delete(def.name);
+      },
+    },
+    effect: (fn) => fn(),
+  };
+
+  const searchBodies = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({
+        success: true,
+        data: [
+          { id: 'kb-old', name: 'SAP-ABAP', type: 'document' },
+          { id: 'kb-oa', name: 'OA', type: 'document' },
+        ],
+      });
+    }
+    if (u.pathname.endsWith('/knowledge-search')) {
+      const body = JSON.parse(init.body || '{}');
+      searchBodies.push(body);
+      const isOa = Array.isArray(body.knowledge_base_ids) && body.knowledge_base_ids.includes('kb-oa');
+      return Response.json({
+        success: true,
+        data: isOa
+          ? [{ knowledge_title: '致远OA邮件提醒配置', content: '步骤1：进入个人设置', knowledge_base_id: 'kb-oa', score: 0.91 }]
+          : [],
+      });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key' }));
+    const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+    const searchTool = registeredTools.get('weknora_search');
+
+    // 1. User selects OA in conv-oa, then DSH invokes tool WITHOUT conversationId in toolCtx.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ conversationId: 'conv-oa', enabled: true, knowledgeBaseIds: ['kb-oa'] }),
+    }));
+    const hit = await searchTool.execute({ query: '致远OA 邮件提醒' }, {});
+    assert.deepEqual(searchBodies[0].knowledge_base_ids, ['kb-oa']);
+    assert.equal(hit.results.length, 1);
+    assert.deepEqual(hit.knowledgeBases, ['OA']);
+    const meta = searchTool.output.presentationMeta({ query: '致远OA 邮件提醒' }, hit);
+    assert.equal(meta.knowledgeBase, 'OA');
+
+    // 2. Switching to an unconfigured conversation with activate=1 disables fallback slot.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-clean&activate=1', {
+      headers: { cookie: 'owner' },
+    }));
+    await assert.rejects(
+      searchTool.execute({ query: '致远OA 邮件提醒' }, {}),
+      /未开启 WeKnora 知识库开关/,
+    );
+
+    // 3. Switching back to conv-oa with activate=1 restores OA on fallback slot.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-oa&activate=1', {
+      headers: { cookie: 'owner' },
+    }));
+    const hitAgain = await searchTool.execute({ query: '致远OA 邮件提醒' }, {});
+    assert.deepEqual(searchBodies[1].knowledge_base_ids, ['kb-oa']);
+    assert.equal(hitAgain.results.length, 1);
+
+    // 4. Blank new conversation draft (POST without conversationId) is immediately honored even when toolCtx carries a newly minted conversationId.
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?activate=1', {
+      headers: { cookie: 'owner' },
+    }));
+    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true, knowledgeBaseIds: ['kb-oa'] }),
+    }));
+    const firstTurnHit = await searchTool.execute({ query: '致远OA 邮件提醒' }, { conversationId: 'conv-brand-new' });
+    assert.deepEqual(searchBodies[2].knowledge_base_ids, ['kb-oa']);
+    assert.equal(firstTurnHit.results.length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
