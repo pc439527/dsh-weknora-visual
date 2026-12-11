@@ -82,6 +82,10 @@ window.__ModuleLoader__.load({
         popoverMode: 'Chat Mode', popoverAgent: 'Agent', popoverWebSearch: 'Web Search',
         popoverReset: 'Reset Overrides', popoverLoading: 'Loading bases…', popoverEmptyKbs: 'No bases available (check Settings).',
         popoverToggleAria: 'WeKnora quick options', popoverKbUnit: 'KBs',
+        popoverSearchPlaceholder: 'Search knowledge bases…', popoverSearchEmpty: 'No matching knowledge bases.',
+        popoverSelectedCount: 'selected', popoverTotalCount: 'total', popoverClearSelection: 'Clear',
+        popoverAllLabel: 'All KBs', tooltipOn: 'Enabled, click to disable', tooltipOff: 'Disabled, click to enable',
+        tooltipKbs: 'Knowledge Bases', tooltipMode: 'Mode',
         saveToKb: 'Save to KB', savingToKb: 'Saving…', savedToKb: 'Saved to', saveKbSelect: 'Target Base', saveTitleLabel: 'Note Title', saveConfirm: 'Save Note',
         chunksToolTitle: 'WeKnora Document Chunks', wikiToolTitle: 'WeKnora Wiki', graphToolTitle: 'WeKnora Knowledge Graph',
         chunksCount: 'chunks', outLinksLabel: 'Links', inLinksLabel: 'Backlinks',
@@ -174,6 +178,10 @@ window.__ModuleLoader__.load({
         popoverMode: '问答模式', popoverAgent: '智能体', popoverWebSearch: '开启联网搜索',
         popoverReset: '恢复默认', popoverLoading: '正在加载知识库…', popoverEmptyKbs: '暂无可用知识库（请先在设置页配置）。',
         popoverToggleAria: 'WeKnora 快捷选项', popoverKbUnit: '库',
+        popoverSearchPlaceholder: '搜索知识库名称…', popoverSearchEmpty: '未找到匹配的知识库。',
+        popoverSelectedCount: '已选', popoverTotalCount: '共', popoverClearSelection: '清空',
+        popoverAllLabel: '全部库', tooltipOn: '已开启，点击关闭', tooltipOff: '当前关闭，点击开启',
+        tooltipKbs: '当前知识库', tooltipMode: '问答模式',
         saveToKb: '存入知识库', savingToKb: '正在存入…', savedToKb: '已存入', saveKbSelect: '目标知识库', saveTitleLabel: '笔记标题', saveConfirm: '确认入库',
         chunksToolTitle: 'WeKnora 文档分块', wikiToolTitle: 'WeKnora Wiki 页面', graphToolTitle: 'WeKnora 知识图谱',
         chunksCount: '个分块', outLinksLabel: '关联页面', inLinksLabel: '反向链接',
@@ -332,7 +340,8 @@ window.__ModuleLoader__.load({
       .weknora-kb-picker { display: grid; gap: 10px; padding: 12px 14px;
         border: 1px solid color-mix(in srgb, #22c55e 35%, var(--dsw-alias-border-l1));
         border-radius: 8px; background: color-mix(in srgb, #22c55e 6%, transparent); }
-      .weknora-kb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+      .weknora-kb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
+        max-block-size: 260px; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 2px; }
       .weknora-kb-option { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
         padding: 7px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
         background: var(--dsw-alias-markdown-code-block); transition: border-color 140ms, background-color 140ms; }
@@ -440,25 +449,73 @@ window.__ModuleLoader__.load({
       .weknora-wiki-toc-btn { border: 0; background: transparent; color: var(--dsw-alias-label-caption);
         font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5px; cursor: pointer; }
       .weknora-wiki-toc-btn:hover { color: #22c55e; background: color-mix(in srgb, #22c55e 10%, transparent); }
-      .weknora-toggle-group { position: relative; display: inline-flex; align-items: stretch; }
-      .weknora-toggle-group > .weknora-toggle { border-start-end-radius: 0; border-end-end-radius: 0; }
-      .weknora-toggle-caret { min-inline-size: 22px; padding: 2px 5px; border-inline-start: 0;
+      .weknora-toggle-group { position: relative; display: inline-flex; align-items: stretch; max-inline-size: 100%; }
+      .weknora-toggle-group > .weknora-toggle { border-start-end-radius: 0; border-end-end-radius: 0; min-inline-size: 0; max-inline-size: min(320px, 52vw); }
+      .weknora-toggle-label { flex: none; white-space: nowrap; }
+      .weknora-toggle-kb { display: inline-flex; align-items: center; gap: 3px; min-inline-size: 0; max-inline-size: 148px;
+        padding: 0 6px; block-size: 18px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 1;
+        border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-markdown-code-block);
+        color: var(--dsw-alias-label-caption); }
+      .weknora-toggle-kb.is-active { border-color: color-mix(in srgb, #16a34a 40%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, #16a34a 14%, transparent); color: #16a34a; }
+      .weknora-toggle-kb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-toggle-kb-more { flex: none; opacity: 0.85; font-variant-numeric: tabular-nums; }
+      .weknora-toggle-caret { min-inline-size: 22px; padding: 2px 5px; border-inline-start: 0; flex: none;
         border-start-start-radius: 0; border-end-start-radius: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
-      .weknora-toggle-meta { font-size: 11px; color: #22c55e; font-weight: 500; }
-      .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60; width: 290px; max-inline-size: 86vw;
-        padding: 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+      .weknora-toggle-meta { flex: none; font-size: 11px; color: #16a34a; font-weight: 500; white-space: nowrap; }
+      .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60;
+        width: 340px; max-inline-size: calc(100vw - 24px); max-block-size: min(460px, calc(100dvh - 32px));
+        padding: 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; box-sizing: border-box;
         background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-layer, var(--dsw-alias-bg-base, var(--dsw-alias-markdown-code-block))));
         color: var(--dsw-alias-label-primary);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06); display: grid; gap: 10px; }
-      .weknora-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+        display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+      .weknora-popover-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
         color: var(--dsw-alias-label-primary); }
-      .weknora-popover-list { max-block-size: 150px; overflow: auto; display: grid; gap: 2px;
-        padding: 6px 0; border-block: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-popover-item { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
-        padding: 4px 6px; border-radius: 6px; color: var(--dsw-alias-label-primary); transition: background-color 120ms; }
+      .weknora-popover-kb-sec { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; gap: 6px; }
+      .weknora-popover-subhead { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .weknora-popover-submeta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dsw-alias-label-caption); }
+      .weknora-popover-clear { border: 0; background: transparent; padding: 0 2px; color: #16a34a; font: inherit;
+        font-size: 11.5px; cursor: pointer; }
+      .weknora-popover-clear:hover:not(:disabled) { text-decoration: underline; }
+      .weknora-popover-clear:disabled { opacity: 0.5; cursor: default; }
+      .weknora-popover-chips { flex: none; display: flex; flex-wrap: wrap; gap: 4px; max-block-size: 56px;
+        overflow-y: auto; overscroll-behavior: contain; padding: 1px 0; }
+      .weknora-popover-chip { display: inline-flex; align-items: center; gap: 4px; max-inline-size: 100%;
+        padding: 2px 6px 2px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.3;
+        border: 1px solid color-mix(in srgb, #16a34a 42%, var(--dsw-alias-border-l1));
+        background: color-mix(in srgb, #16a34a 11%, transparent); color: #16a34a; }
+      .weknora-popover-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 140px; }
+      .weknora-popover-chip-x { border: 0; background: transparent; color: inherit; padding: 0 2px; margin: 0;
+        font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.75; flex: none; }
+      .weknora-popover-chip-x:hover:not(:disabled) { opacity: 1; }
+      .weknora-popover-search-wrap { flex: none; position: relative; display: flex; align-items: center; }
+      .weknora-popover-search { inline-size: 100%; box-sizing: border-box; block-size: 28px; padding: 3px 26px 3px 9px;
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px; font: inherit; font-size: 12.5px;
+        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary);
+        transition: border-color 140ms, box-shadow 140ms; }
+      .weknora-popover-search:focus-visible { outline: none; border-color: #22c55e;
+        box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent); }
+      .weknora-popover-search-clear { position: absolute; right: 4px; border: 0; background: transparent;
+        color: var(--dsw-alias-label-caption); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
+      .weknora-popover-search-clear:hover { color: var(--dsw-alias-label-primary); }
+      .weknora-popover-list { flex: 1 1 auto; min-block-size: 84px; overflow-y: auto; overscroll-behavior: contain;
+        display: flex; flex-direction: column; gap: 2px; padding: 6px 2px 6px 0;
+        border-block: 1px solid var(--dsw-alias-border-l1); }
+      .weknora-popover-item { flex: none; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
+        padding: 5px 8px; border-radius: 7px; color: var(--dsw-alias-label-primary);
+        transition: background-color 120ms, border-color 120ms; }
       .weknora-popover-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
+      .weknora-popover-item.is-selected { background: color-mix(in srgb, #16a34a 10%, transparent); }
+      .weknora-popover-item.is-selected:hover { background: color-mix(in srgb, #16a34a 15%, transparent); }
+      .weknora-popover-item.is-default-row { border-bottom: 1px dashed var(--dsw-alias-border-l1); border-radius: 7px 7px 0 0; margin-bottom: 2px; padding-bottom: 6px; }
       .weknora-popover-item input[type="checkbox"] { accent-color: #16a34a; margin: 0; flex: none; cursor: pointer; }
-      .weknora-popover-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-popover-item-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-popover-item-count { flex: none; font-size: 11px; color: var(--dsw-alias-label-caption);
+        padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-markdown-code-block); font-variant-numeric: tabular-nums; }
+      .weknora-popover-foot { flex: none; display: grid; gap: 8px; }
+      .weknora-popover-foot .weknora-field { gap: 4px; }
+      .weknora-popover-foot .weknora-input { min-block-size: 30px; padding: 4px 8px; font-size: 12.5px; }
       .weknora-popover-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
       .weknora-popover-seg .weknora-button:hover:not(:disabled):not(.is-active) {
         background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
@@ -500,38 +557,77 @@ window.__ModuleLoader__.load({
       const [syncing, setSyncing] = useState(false);
       const [open, setOpen] = useState(false);
       const [loadingMeta, setLoadingMeta] = useState(false);
+      const [kbQuery, setKbQuery] = useState('');
+      const [popoverLayout, setPopoverLayout] = useState({ direction: 'up', maxHeight: 420, shiftX: 0 });
       const rootRef = useRef(null);
+      const requestSeqRef = useRef(0);
 
-      function applyPayload(data) {
+      function applyPayload(data, { metaOnly = false } = {}) {
         if (!data?.ok) return;
-        setEnabled(Boolean(data.enabled));
-        if (typeof data.webSearchAvailable === 'boolean') setWebSearchAvailable(data.webSearchAvailable);
-        if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
-        if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
+        if (!metaOnly) {
+          setEnabled(Boolean(data.enabled));
+          if (typeof data.webSearchAvailable === 'boolean') setWebSearchAvailable(data.webSearchAvailable);
+          if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
+          if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
+        }
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
         if (Array.isArray(data.agents)) setAgents(data.agents);
       }
 
-      async function fetchState(withMeta = false) {
-        if (withMeta) setLoadingMeta(true);
+      async function fetchState(withMeta = false, { silent = false } = {}) {
+        const seq = requestSeqRef.current;
+        if (withMeta && !silent) setLoadingMeta(true);
         try {
           const res = await fetch(`api/weknora-visual/mode${withMeta ? '?meta=1' : ''}`, { credentials: 'same-origin' });
           const data = await res.json();
-          applyPayload(data);
+          applyPayload(data, { metaOnly: seq !== requestSeqRef.current });
         } catch {
           // ignore network errors
         } finally {
-          if (withMeta) setLoadingMeta(false);
+          if (withMeta && !silent) setLoadingMeta(false);
         }
       }
 
       useEffect(() => {
         fetchState(false);
+        fetchState(true, { silent: true });
       }, []);
 
-      useEffect(() => {
+      useLayoutEffect(() => {
         if (!open) return;
-        fetchState(true);
+        const updateLayout = () => {
+          const el = rootRef.current;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const margin = 12;
+          const gap = 8;
+          const spaceAbove = Math.max(0, rect.top - margin - gap);
+          const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - margin - gap);
+          const direction = (spaceAbove < 280 && spaceBelow > spaceAbove) ? 'down' : 'up';
+          const avail = direction === 'up' ? spaceAbove : spaceBelow;
+          const maxHeight = Math.max(200, Math.min(460, Math.floor(avail)));
+          const popWidth = Math.min(340, window.innerWidth - margin * 2);
+          let shiftX = 0;
+          if (rect.left + popWidth > window.innerWidth - margin) {
+            shiftX = Math.max(-(rect.left - margin), (window.innerWidth - margin) - (rect.left + popWidth));
+          }
+          setPopoverLayout({ direction, maxHeight, shiftX: Math.round(shiftX) });
+        };
+        updateLayout();
+        window.addEventListener('resize', updateLayout);
+        window.addEventListener('scroll', updateLayout, true);
+        return () => {
+          window.removeEventListener('resize', updateLayout);
+          window.removeEventListener('scroll', updateLayout, true);
+        };
+      }, [open]);
+
+      useEffect(() => {
+        if (!open) {
+          setKbQuery('');
+          return;
+        }
+        fetchState(true, { silent: kbs.length > 0 });
         const onDocClick = (event) => {
           if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
         };
@@ -547,6 +643,7 @@ window.__ModuleLoader__.load({
       }, [open]);
 
       async function patchMode(patch) {
+        requestSeqRef.current += 1;
         setSyncing(true);
         try {
           const res = await fetch('api/weknora-visual/mode', {
@@ -572,6 +669,26 @@ window.__ModuleLoader__.load({
       }
 
       const activeKbIds = Array.isArray(overrides.knowledgeBaseIds) ? overrides.knowledgeBaseIds : [];
+      const effectiveKbIds = Array.isArray(effective.knowledgeBaseIds) ? effective.knowledgeBaseIds : [];
+      const displayKbIds = activeKbIds.length > 0 ? activeKbIds : effectiveKbIds;
+
+      const kbById = useMemo(() => {
+        const map = new Map();
+        for (const kb of kbs) map.set(kb.id, kb);
+        return map;
+      }, [kbs]);
+
+      const resolvedDisplayKbs = useMemo(() => displayKbIds.map(id => {
+        const found = kbById.get(id);
+        return { id, name: found?.name || '', resolved: Boolean(found?.name) };
+      }), [displayKbIds, kbById]);
+
+      const filteredKbs = useMemo(() => {
+        const q = kbQuery.trim().toLowerCase();
+        if (!q) return kbs;
+        return kbs.filter(kb => (kb.name || '').toLowerCase().includes(q) || (kb.id || '').toLowerCase().includes(q));
+      }, [kbs, kbQuery]);
+
       const hasOverrides = Boolean(
         (Array.isArray(overrides.knowledgeBaseIds) && overrides.knowledgeBaseIds.length > 0)
         || overrides.chatMode !== null
@@ -587,19 +704,58 @@ window.__ModuleLoader__.load({
         patchMode({ knowledgeBaseIds: nextList.length > 0 ? nextList : null });
       }
 
-      const summaryParts = [];
-      if (enabled) {
-        if (activeKbIds.length > 0) summaryParts.push(`${activeKbIds.length}${t('popoverKbUnit')}`);
-        if (effective.chatMode === 'agent') summaryParts.push(t('modeAgent'));
-        if (webSearchAvailable && effective.webSearchEnabled) summaryParts.push(t('webSearchBadge'));
+      // Format KB pill text so the user can see active KB(s) without opening the popover.
+      let kbBadgePrimary = '';
+      let kbBadgeMore = '';
+      if (resolvedDisplayKbs.length > 0) {
+        const allResolved = resolvedDisplayKbs.every(item => item.resolved);
+        if (!allResolved && kbs.length === 0) {
+          kbBadgePrimary = `${resolvedDisplayKbs.length}${t('popoverKbUnit')}`;
+        } else {
+          const names = resolvedDisplayKbs.map(item => item.name || item.id);
+          if (names.length === 1) {
+            kbBadgePrimary = names[0];
+          } else if (names.length === 2 && (names[0].length + names[1].length) <= 16) {
+            kbBadgePrimary = `${names[0]}、${names[1]}`;
+          } else {
+            kbBadgePrimary = names[0];
+            kbBadgeMore = `+${names.length - 1}`;
+          }
+        }
+      } else if (enabled) {
+        kbBadgePrimary = t('popoverAllLabel');
       }
+
+      const modeParts = [];
+      if (enabled) {
+        if (effective.chatMode === 'agent') modeParts.push(t('modeAgent'));
+        if (webSearchAvailable && effective.webSearchEnabled) modeParts.push(t('webSearchBadge'));
+      }
+
+      const tooltipLines = [
+        `${t('tooltip')}（${enabled ? t('tooltipOn') : t('tooltipOff')}）`,
+        `${t('tooltipKbs')}：${resolvedDisplayKbs.length > 0 ? resolvedDisplayKbs.map(item => item.name || item.id).join('、') : t('popoverAllLabel')}`,
+      ];
+      if (enabled) {
+        tooltipLines.push(`${t('tooltipMode')}：${effective.chatMode === 'agent' ? t('modeAgent') : t('modeRag')}`);
+      }
+
+      const popoverStyle = {
+        maxBlockSize: `${popoverLayout.maxHeight}px`,
+        left: `${popoverLayout.shiftX}px`,
+        ...(popoverLayout.direction === 'down'
+          ? { top: 'calc(100% + 8px)', bottom: 'auto' }
+          : { bottom: 'calc(100% + 8px)', top: 'auto' }),
+      };
+
+      const isSearching = kbQuery.trim().length > 0;
 
       return h('div', { className: 'weknora-toggle-group', ref: rootRef },
         h('button', {
           type: 'button',
           className: 'weknora-button weknora-toggle',
           disabled: syncing,
-          title: enabled ? `${t('tooltip')}（已开启，点击关闭）` : `${t('tooltip')}（当前关闭，点击开启）`,
+          title: tooltipLines.join('\n'),
           'aria-pressed': enabled,
           onClick: toggle,
           onMouseDown: event => { event.preventDefault(); },
@@ -608,8 +764,12 @@ window.__ModuleLoader__.load({
           width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
           strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
         }, h('path', { d: 'M12 6C9.4 4 6.8 4 3 5v13c3.8-1 6.4-1 9 1 2.6-2 5.2-2 9-1V5c-3.8-1-6.4-1-9 1Zm0 0v13' })),
-        t('toggle'),
-        summaryParts.length > 0 && h('span', { className: 'weknora-toggle-meta' }, summaryParts.join('·')),
+        h('span', { className: 'weknora-toggle-label' }, t('toggle')),
+        kbBadgePrimary && h('span', { className: `weknora-toggle-kb${enabled ? ' is-active' : ''}` },
+          h('span', { className: 'weknora-toggle-kb-name' }, kbBadgePrimary),
+          kbBadgeMore && h('span', { className: 'weknora-toggle-kb-more' }, kbBadgeMore),
+        ),
+        modeParts.length > 0 && h('span', { className: 'weknora-toggle-meta' }, modeParts.join('·')),
         enabled && h('span', { className: 'weknora-toggle-dot', 'aria-hidden': true })),
         h('button', {
           type: 'button',
@@ -619,7 +779,12 @@ window.__ModuleLoader__.load({
           onClick: () => setOpen(v => !v),
           onMouseDown: event => { event.preventDefault(); },
         }, open ? '▴' : '▾'),
-        open && h('div', { className: 'weknora-popover', role: 'dialog', 'aria-label': t('popoverTitle') },
+        open && h('div', {
+          className: 'weknora-popover',
+          style: popoverStyle,
+          role: 'dialog',
+          'aria-label': t('popoverTitle'),
+        },
           h('div', { className: 'weknora-popover-head' },
             h('strong', { style: { fontSize: '13px' } }, t('popoverTitle')),
             hasOverrides && h('button', {
@@ -629,67 +794,127 @@ window.__ModuleLoader__.load({
               onClick: () => patchMode({ resetOverrides: true }),
             }, t('popoverReset')),
           ),
-          h('div', { className: 'weknora-field' },
-            h('span', { className: 'weknora-caption' }, t('popoverKbs')),
+          h('div', { className: 'weknora-popover-kb-sec' },
+            h('div', { className: 'weknora-popover-subhead' },
+              h('span', { className: 'weknora-caption' }, t('popoverKbs')),
+              h('span', { className: 'weknora-popover-submeta' },
+                kbs.length > 0 && h('span', null,
+                  activeKbIds.length > 0
+                    ? `${t('popoverSelectedCount')} ${activeKbIds.length}/${kbs.length}`
+                    : `${t('popoverTotalCount')} ${kbs.length}`,
+                ),
+                activeKbIds.length > 0 && h('button', {
+                  type: 'button',
+                  className: 'weknora-popover-clear',
+                  disabled: syncing,
+                  onClick: () => patchMode({ knowledgeBaseIds: null }),
+                }, t('popoverClearSelection')),
+              ),
+            ),
+            activeKbIds.length > 0 && h('div', { className: 'weknora-popover-chips' },
+              activeKbIds.map(id => {
+                const label = kbById.get(id)?.name || id;
+                return h('span', { key: id, className: 'weknora-popover-chip', title: label },
+                  h('span', { className: 'weknora-popover-chip-text' }, label),
+                  h('button', {
+                    type: 'button',
+                    className: 'weknora-popover-chip-x',
+                    disabled: syncing,
+                    'aria-label': `Remove ${label}`,
+                    onClick: () => toggleKb(id),
+                  }, '×'),
+                );
+              }),
+            ),
+            !loadingMeta && kbs.length > 4 && h('div', { className: 'weknora-popover-search-wrap' },
+              h('input', {
+                type: 'text',
+                className: 'weknora-popover-search',
+                value: kbQuery,
+                placeholder: t('popoverSearchPlaceholder'),
+                onChange: e => setKbQuery(e.target.value),
+              }),
+              kbQuery && h('button', {
+                type: 'button',
+                className: 'weknora-popover-search-clear',
+                'aria-label': t('popoverClearSelection'),
+                onClick: () => setKbQuery(''),
+              }, '×'),
+            ),
             h('div', { className: 'weknora-popover-list' },
-              loadingMeta && h('span', { className: 'weknora-caption' }, t('popoverLoading')),
-              !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption' }, t('popoverEmptyKbs')),
-              !loadingMeta && kbs.length > 0 && h('label', { className: 'weknora-popover-item' },
+              loadingMeta && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverLoading')),
+              !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverEmptyKbs')),
+              !loadingMeta && kbs.length > 0 && !isSearching && h('label', {
+                className: `weknora-popover-item is-default-row${activeKbIds.length === 0 ? ' is-selected' : ''}`,
+              },
                 h('input', {
                   type: 'checkbox',
                   checked: activeKbIds.length === 0,
                   disabled: syncing,
                   onChange: () => patchMode({ knowledgeBaseIds: null }),
                 }),
-                h('span', null, t('popoverAllKbs')),
+                h('span', { className: 'weknora-popover-item-name' }, t('popoverAllKbs')),
               ),
-              !loadingMeta && kbs.map(kb => h('label', { key: kb.id, className: 'weknora-popover-item' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: activeKbIds.includes(kb.id),
+              !loadingMeta && isSearching && filteredKbs.length === 0 && h('span', {
+                className: 'weknora-caption',
+                style: { padding: '10px 8px', textAlign: 'center' },
+              }, t('popoverSearchEmpty')),
+              !loadingMeta && filteredKbs.map(kb => {
+                const checked = activeKbIds.includes(kb.id);
+                return h('label', {
+                  key: kb.id,
+                  className: `weknora-popover-item${checked ? ' is-selected' : ''}`,
+                },
+                  h('input', {
+                    type: 'checkbox',
+                    checked,
+                    disabled: syncing,
+                    onChange: () => toggleKb(kb.id),
+                  }),
+                  h('span', { className: 'weknora-popover-item-name', title: kb.name || kb.id }, kb.name || kb.id),
+                  typeof kb.knowledgeCount === 'number' && h('span', { className: 'weknora-popover-item-count' }, kb.knowledgeCount),
+                );
+              }),
+            ),
+          ),
+          h('div', { className: 'weknora-popover-foot' },
+            h('div', { className: 'weknora-field' },
+              h('span', { className: 'weknora-caption' }, t('popoverMode')),
+              h('div', { className: 'weknora-popover-seg' },
+                h('button', {
+                  type: 'button',
+                  className: `weknora-button weknora-button-sm${effective.chatMode === 'knowledge' ? ' is-active' : ''}`,
                   disabled: syncing,
-                  onChange: () => toggleKb(kb.id),
-                }),
-                h('span', { title: kb.name || kb.id }, kb.name || kb.id),
-              )),
+                  onClick: () => patchMode({ chatMode: 'knowledge' }),
+                }, t('modeRag')),
+                h('button', {
+                  type: 'button',
+                  className: `weknora-button weknora-button-sm${effective.chatMode === 'agent' ? ' is-active' : ''}`,
+                  disabled: syncing,
+                  onClick: () => patchMode({ chatMode: 'agent' }),
+                }, t('modeAgent')),
+              ),
             ),
-          ),
-          h('div', { className: 'weknora-field' },
-            h('span', { className: 'weknora-caption' }, t('popoverMode')),
-            h('div', { className: 'weknora-popover-seg' },
-              h('button', {
-                type: 'button',
-                className: `weknora-button weknora-button-sm${effective.chatMode === 'knowledge' ? ' is-active' : ''}`,
+            effective.chatMode === 'agent' && agents.length > 0 && h('div', { className: 'weknora-field' },
+              h('span', { className: 'weknora-caption' }, t('popoverAgent')),
+              h('select', {
+                className: 'weknora-input',
+                value: effective.agentId || '',
                 disabled: syncing,
-                onClick: () => patchMode({ chatMode: 'knowledge' }),
-              }, t('modeRag')),
-              h('button', {
-                type: 'button',
-                className: `weknora-button weknora-button-sm${effective.chatMode === 'agent' ? ' is-active' : ''}`,
-                disabled: syncing,
-                onClick: () => patchMode({ chatMode: 'agent' }),
-              }, t('modeAgent')),
+                onChange: e => patchMode({ agentId: e.target.value || null }),
+              },
+              h('option', { value: '' }, 'Default'),
+              agents.map(ag => h('option', { key: ag.id, value: ag.id }, ag.name || ag.id))),
             ),
-          ),
-          effective.chatMode === 'agent' && agents.length > 0 && h('div', { className: 'weknora-field' },
-            h('span', { className: 'weknora-caption' }, t('popoverAgent')),
-            h('select', {
-              className: 'weknora-input',
-              value: effective.agentId || '',
-              disabled: syncing,
-              onChange: e => patchMode({ agentId: e.target.value || null }),
-            },
-            h('option', { value: '' }, 'Default'),
-            agents.map(ag => h('option', { key: ag.id, value: ag.id }, ag.name || ag.id))),
-          ),
-          webSearchAvailable && h('label', { className: 'weknora-popover-item' },
-            h('input', {
-              type: 'checkbox',
-              checked: Boolean(effective.webSearchEnabled),
-              disabled: syncing,
-              onChange: e => patchMode({ webSearchEnabled: e.target.checked }),
-            }),
-            h('span', null, t('popoverWebSearch')),
+            webSearchAvailable && h('label', { className: 'weknora-popover-item' },
+              h('input', {
+                type: 'checkbox',
+                checked: Boolean(effective.webSearchEnabled),
+                disabled: syncing,
+                onChange: e => patchMode({ webSearchEnabled: e.target.checked }),
+              }),
+              h('span', { className: 'weknora-popover-item-name' }, t('popoverWebSearch')),
+            ),
           ),
         ),
       );
