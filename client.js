@@ -132,7 +132,25 @@ window.__ModuleLoader__.load({
         setSecScope: 'Knowledge Scope & Behavior', setSecScopeDesc: 'Default retrieval bases, chat mode, and safety switches.',
         setWebSearchHint: 'Automatically augment RAG/Agent answers with web results when supported by the server.',
         wikiBack: 'Back', wikiForward: 'Forward', wikiToc: 'Outline',
-        graphFit: 'Fit', graphHopAll: 'All', graphHop1: '1-Hop', graphHop2: '2-Hop',
+        graphFit: 'Fit', graphHopAll: 'All', graphHop1: '1-Hop', graphHop2: '2-Hop', graphHop3: '3-Hop',
+        // Redesign additions
+        wbKbSwitch: 'Switch knowledge base', wbKbSearch: 'Search knowledge bases…',
+        wbFocusMode: 'Focus reading mode', wbExitFocus: 'Exit focus mode',
+        wbSidebarToggle: 'Toggle sidebar', wbFilter: 'Filter', wbBatchSelect: 'Batch select',
+        wbFilterAll: 'All', wbFilterProc: 'Processing', wbFilterErr: 'Error',
+        wbPreviewOrigin: 'Original', wbPreviewInfo: 'Info', wbPreviewLoading: 'Loading original file…',
+        wbPreviewFallback: 'Showing extracted text preview', wbMoreActions: 'More actions',
+        wbInfoTitle: 'Title', wbInfoFileName: 'File Name', wbInfoType: 'Type', wbInfoStatus: 'Parse Status',
+        wbInfoSize: 'File Size', wbInfoChunks: 'Chunks', wbInfoTag: 'Tag', wbInfoCreated: 'Created', wbInfoUpdated: 'Updated', wbInfoId: 'Document ID',
+        wikiConcept: 'Concept', wikiEntity: 'Entity', wikiUpdatedAt: 'Updated', wikiSources: 'Source Documents',
+        graphModeGlobal: 'Global Graph', graphModeLocal: 'Local Graph', graphModeCluster: 'Cluster Graph',
+        graphSearchPlaceholder: 'Search nodes…', graphLayout: 'Fit', graphFilter: 'Filter', graphExpandLocal: 'Explore Local Graph',
+        graphLocalHint: 'Select a node to explore its 1–3 hop neighborhood', graphClusterOther: 'Other',
+        setTabConn: 'Connection', setTabKb: 'Knowledge Base', setTabWorkbench: 'Workbench', setTabAdvanced: 'Advanced',
+        setFallbackGroup: 'Fallback Credential & Tenant Settings',
+        setAllowWriteSimple: 'Allow writing to knowledge base',
+        setBtnTestSimple: 'Test Connection', setResetChanges: 'Cancel', setShowKey: 'Show key', setHideKey: 'Hide key',
+        setKbSearchPlaceholder: 'Search knowledge bases…', setKbAllSelected: 'All accessible bases (default)',
       },
       zh: {
         toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
@@ -243,31 +261,80 @@ window.__ModuleLoader__.load({
         setSecConn: '服务连接与鉴权', setSecConnDesc: '配置 WeKnora 服务地址与访问凭证，支持直接填写密钥或引用 DSH 凭证。',
         setSecScope: '知识库范围与默认行为', setSecScopeDesc: '设置默认检索的知识库、问答模式以及写入安全保护。',
         setWebSearchHint: '开启后将在支持联网的 WeKnora 服务端默认附带网页检索结果。',
-        wikiBack: '后退', wikiForward: '前进', wikiToc: '目录大纲',
-        graphFit: '适配视图', graphHopAll: '全图', graphHop1: '1跳邻域', graphHop2: '2跳邻域',
+        wikiBack: '后退', wikiForward: '前进', wikiToc: '本页目录',
+        graphFit: '适配视图', graphHopAll: '全图', graphHop1: '1层', graphHop2: '2层', graphHop3: '3层',
+        // Redesign additions
+        wbKbSwitch: '切换知识库', wbKbSearch: '搜索知识库…',
+        wbFocusMode: '专注阅读模式', wbExitFocus: '退出专注模式',
+        wbSidebarToggle: '展开/收起侧栏', wbFilter: '筛选', wbBatchSelect: '批量选择',
+        wbFilterAll: '全部', wbFilterProc: '处理中', wbFilterErr: '异常',
+        wbPreviewOrigin: '原文预览', wbPreviewInfo: '文档信息', wbPreviewLoading: '正在加载原文件预览…',
+        wbPreviewFallback: '原文件无法直接渲染，已回退为解析全文', wbMoreActions: '更多操作',
+        wbInfoTitle: '文档标题', wbInfoFileName: '原始文件名', wbInfoType: '文件类型', wbInfoStatus: '解析状态',
+        wbInfoSize: '文件大小', wbInfoChunks: '分块数量', wbInfoTag: '所属标签', wbInfoCreated: '创建时间', wbInfoUpdated: '更新时间', wbInfoId: '文档 ID',
+        wikiConcept: '概念', wikiEntity: '实体', wikiUpdatedAt: '更新于', wikiSources: '来源文档',
+        graphModeGlobal: '全局图谱', graphModeLocal: '局部图谱', graphModeCluster: '聚类图谱',
+        graphSearchPlaceholder: '搜索节点…', graphLayout: '适配视图', graphFilter: '筛选', graphExpandLocal: '展开局部图谱',
+        graphLocalHint: '点击任意节点以展开 1～3 层关联关系', graphClusterOther: '其他领域',
+        setTabConn: '服务连接', setTabKb: '知识库', setTabWorkbench: '工作台', setTabAdvanced: '高级设置',
+        setFallbackGroup: '备用凭证与租户设置',
+        setAllowWriteSimple: '允许写入知识库',
+        setBtnTestSimple: '测试连接', setResetChanges: '取消', setShowKey: '显示密钥', setHideKey: '隐藏密钥',
+        setKbSearchPlaceholder: '搜索知识库名称…', setKbAllSelected: '全部可见知识库（默认）',
       },
     };
 
     const styles = `
-      .weknora-button { min-block-size: 28px; min-inline-size: 28px; padding: 2px 8px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
-        background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }
-      .weknora-button-sm { min-block-size: 24px; padding: 1px 8px; font-size: 12px; }
-      .weknora-toggle { display: inline-flex; align-items: center; gap: 5px; transition: border-color 150ms, background-color 150ms, color 150ms; }
+      .weknora-wb, .weknora-settings, .weknora-popover, .weknora-card, .weknora-tool-card {
+        --wk-bg: var(--dsw-alias-bg-base, #161618);
+        --wk-sidebar: color-mix(in srgb, var(--dsw-alias-markdown-code-block, #1C1C1F) 55%, var(--dsw-alias-bg-base, #161618));
+        --wk-surface: var(--dsw-alias-bg-elevated, var(--dsw-alias-markdown-code-block, #252528));
+        --wk-hover: color-mix(in srgb, var(--dsw-alias-label-primary, #F2F2F3) 5%, transparent);
+        --wk-border: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
+        --wk-text: var(--dsw-alias-label-primary, #F2F2F3);
+        --wk-text-2: var(--dsw-alias-label-secondary, #A1A1AA);
+        --wk-text-3: var(--dsw-alias-label-caption, #8B8B95);
+        --wk-accent: #22C55E;
+        --wk-accent-strong: #16A34A;
+        --wk-accent-bg: rgba(34, 197, 94, 0.08);
+        --wk-accent-bg-hover: rgba(34, 197, 94, 0.14);
+        --wk-danger: var(--dsw-alias-state-error-primary, #F87171);
+        --wk-radius-sm: 6px;
+        --wk-radius-md: 8px;
+        --wk-radius-lg: 10px;
+        --wk-ease: 150ms ease-out;
+      }
+      .weknora-button { min-block-size: 30px; min-inline-size: 30px; padding: 0 10px;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        border: 1px solid var(--dsw-alias-border-l1, rgba(255,255,255,0.08)); border-radius: 6px;
+        background: transparent; color: var(--dsw-alias-label-primary, #F2F2F3); font: inherit; font-size: 13px;
+        cursor: pointer; transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
+      .weknora-button-sm { min-block-size: 26px; min-inline-size: 26px; padding: 0 8px; font-size: 12px; }
+      .weknora-button-ghost { border-color: transparent; background: transparent; color: var(--wk-text-2, var(--dsw-alias-label-caption)); }
+      .weknora-button-ghost:hover:not(:disabled) { background: var(--wk-hover, rgba(255,255,255,0.05)); color: var(--wk-text, var(--dsw-alias-label-primary)); }
+      .weknora-button-icon { min-inline-size: 30px; inline-size: 30px; padding: 0; }
+      .weknora-button-icon.weknora-button-sm { min-inline-size: 26px; inline-size: 26px; }
+      .weknora-toggle { display: inline-flex; align-items: center; gap: 5px; transition: border-color 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out; }
       .weknora-toggle svg { flex: none; }
       .weknora-toggle-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: #22c55e; flex: none; }
       .weknora-toggle[aria-pressed="true"] { border-color: color-mix(in srgb, #22c55e 55%, var(--dsw-alias-border-l1));
         background: color-mix(in srgb, #22c55e 14%, transparent); }
       .weknora-button:hover:not(:disabled), .weknora-button[aria-pressed="true"] {
-        background: var(--dsw-alias-markdown-code-block); }
-      .weknora-button:disabled { opacity: .55; cursor: default; }
+        background: var(--wk-hover, var(--dsw-alias-markdown-code-block)); }
+      .weknora-button:disabled { opacity: .45; cursor: default; }
       .weknora-button:focus-visible, .weknora-card :is(summary, a, button):focus-visible {
-        outline: 2px solid currentColor; outline-offset: 2px; }
+        outline: 2px solid #22c55e; outline-offset: 2px; }
+      .weknora-btn-primary { background: #22c55e; color: #052e16; border-color: #22c55e; font-weight: 600; padding: 0 12px; }
+      .weknora-btn-primary:hover:not(:disabled) { background: #16a34a; border-color: #16a34a; color: #fff; }
+      .weknora-btn-danger { color: var(--wk-danger, #f87171); }
+      .weknora-btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.1); border-color: rgba(248, 113, 113, 0.35); color: #f87171; }
+
+      /* Chat cards & Markdown */
       .weknora-card { display: grid; gap: 10px; min-inline-size: 0; padding: 12px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
         color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
       .weknora-tool-card { display: grid; gap: 8px; padding: 8px 10px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
         color: var(--dsw-alias-label-primary); font-size: 0.92em; }
       .weknora-tool-thumb { display: grid; gap: 4px; max-inline-size: 244px; }
       .weknora-tool-thumb-cap { font-size: 11px; color: var(--dsw-alias-label-caption);
@@ -276,9 +343,9 @@ window.__ModuleLoader__.load({
       .weknora-inline-gallery { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; align-items: flex-start; }
       .weknora-inline-figure { margin: 0; display: inline-grid; gap: 6px; padding: 8px;
         max-inline-size: min(620px, 100%);
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
         background: var(--dsw-alias-markdown-code-block);
-        transition: border-color 150ms ease, box-shadow 150ms ease; }
+        transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
       .weknora-inline-figure:hover {
         border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 28%, var(--dsw-alias-border-l1));
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06); }
@@ -287,297 +354,378 @@ window.__ModuleLoader__.load({
       .weknora-inline-figure figcaption { font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-caption);
         overflow-wrap: anywhere; }
       .weknora-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .weknora-badge { display: inline-flex; align-items: center; padding: 1px 7px; font-size: 12px;
+      .weknora-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; font-size: 11.5px;
         border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px;
-        color: var(--dsw-alias-label-caption); }
-      .weknora-badge-ok { color: #22c55e; border-color: color-mix(in srgb, #22c55e 45%, transparent); }
-      .weknora-badge-err { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
+        color: var(--dsw-alias-label-caption); line-height: 1.5; }
+      .weknora-badge-ok { color: #22c55e; border-color: color-mix(in srgb, #22c55e 40%, transparent); background: rgba(34, 197, 94, 0.08); }
+      .weknora-badge-err { color: var(--dsw-alias-state-error-primary, #f87171); border-color: color-mix(in srgb, #f87171 40%, transparent); background: rgba(248, 113, 113, 0.08); }
       .weknora-card :is(p, pre, blockquote, h3, h4, h5, h6) { margin: 0; }
       .weknora-question, .weknora-excerpt { white-space: pre-wrap; }
-      .weknora-caption { color: var(--dsw-alias-label-caption); font-size: 0.92em; }
-      .weknora-error { color: var(--dsw-alias-state-error-primary); white-space: pre-wrap; }
-      .weknora-body { display: grid; gap: 8px; min-inline-size: 0; line-height: 1.6; }
-      .weknora-body :is(ol, ul) { margin: 0; padding-inline-start: 22px; display: grid; gap: 3px; }
-      .weknora-body blockquote { border-inline-start: 2px solid var(--dsw-alias-border-l1); padding-inline-start: 10px; color: var(--dsw-alias-label-caption); }
-      .weknora-body pre { background: var(--dsw-alias-markdown-code-block); overflow: auto; padding: 8px 10px; border-radius: 6px; font-size: 0.9em; }
-      .weknora-body code { background: var(--dsw-alias-markdown-code-block); padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }
+      .weknora-caption { color: var(--wk-text-3, var(--dsw-alias-label-caption)); font-size: 12px; }
+      .weknora-error { color: var(--wk-danger, var(--dsw-alias-state-error-primary)); white-space: pre-wrap; font-size: 13px; }
+      .weknora-ok { color: #22c55e; }
+
+      /* Fixed Markdown typography (compact, Notion/Obsidian reading rhythm) */
+      .weknora-body { display: grid; gap: 12px; min-inline-size: 0; font-size: 15px; line-height: 1.75; color: var(--wk-text, var(--dsw-alias-label-primary)); }
+      .weknora-card .weknora-body { font-size: 14px; line-height: 1.6; gap: 8px; }
+      .weknora-body :is(p, pre, blockquote, h1, h2, h3, h4, h5, h6, ul, ol, hr) { margin: 0; }
+      .weknora-body h1 { font-size: 26px; font-weight: 600; line-height: 1.3; margin-top: 8px; letter-spacing: -0.015em; }
+      .weknora-body h2 { font-size: 20px; font-weight: 600; line-height: 1.35; margin-top: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--wk-border); scroll-margin-top: 16px; }
+      .weknora-body h3 { font-size: 17px; font-weight: 600; line-height: 1.4; margin-top: 8px; scroll-margin-top: 16px; }
+      .weknora-body h4, .weknora-body h5, .weknora-body h6 { font-size: 15px; font-weight: 600; line-height: 1.45; margin-top: 6px; scroll-margin-top: 16px; }
+      .weknora-body :is(ol, ul) { padding-inline-start: 22px; display: grid; gap: 4px; }
+      .weknora-body li { line-height: 1.7; }
+      .weknora-body blockquote { border-inline-start: 2px solid #22c55e; padding: 2px 12px; color: var(--wk-text-2, var(--dsw-alias-label-caption)); background: var(--wk-hover); border-radius: 0 6px 6px 0; }
+      .weknora-body pre { background: var(--dsw-alias-markdown-code-block); overflow: auto; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.55; border: 1px solid var(--wk-border); }
+      .weknora-body code { background: var(--dsw-alias-markdown-code-block); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
       .weknora-body pre code { background: transparent; padding: 0; }
       .weknora-code-block { display: grid; gap: 4px; min-inline-size: 0; }
-      .weknora-code-lang { font-size: 11px; color: var(--dsw-alias-label-caption); text-transform: uppercase; letter-spacing: 0.04em; }
-      .weknora-body a { color: inherit; text-decoration: underline; }
-      .weknora-hr { border: 0; border-top: 1px solid var(--dsw-alias-border-l1); margin: 4px 0; }
-      .weknora-table-wrap { overflow-x: auto; max-inline-size: 100%; }
-      .weknora-table { border-collapse: collapse; inline-size: 100%; font-size: 0.92em; }
-      .weknora-table :is(th, td) { border: 1px solid var(--dsw-alias-border-l1); padding: 6px 8px; text-align: start; vertical-align: top; }
-      .weknora-table th { background: var(--dsw-alias-markdown-code-block); font-weight: 600; }
+      .weknora-code-lang { font-size: 11px; color: var(--wk-text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+      .weknora-body a { color: #4ade80; text-decoration: none; border-bottom: 1px solid rgba(74, 222, 128, 0.35); }
+      .weknora-body a:hover { border-bottom-color: #4ade80; }
+      .weknora-hr { border: 0; border-top: 1px solid var(--wk-border); margin: 4px 0; }
+      .weknora-table-wrap { overflow-x: auto; max-inline-size: 100%; border-radius: 8px; border: 1px solid var(--wk-border); }
+      .weknora-table { border-collapse: collapse; inline-size: 100%; font-size: 13.5px; }
+      .weknora-table :is(th, td) { border-bottom: 1px solid var(--wk-border); padding: 7px 10px; text-align: start; vertical-align: top; }
+      .weknora-table th { background: var(--dsw-alias-markdown-code-block); font-weight: 600; color: var(--wk-text-2); font-size: 12.5px; }
+      .weknora-table tr:last-child td { border-bottom: 0; }
+
       .weknora-ref-list { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 10px; }
       .weknora-ref-item { display: grid; gap: 4px; }
-      .weknora-chunk-list { display: grid; gap: 10px; }
-      .weknora-chunk { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; }
-      .weknora-kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.93em; }
-      .weknora-kv dt { color: var(--dsw-alias-label-caption); }
-      .weknora-kv dd { margin: 0; word-break: break-all; }
-      .weknora-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-      .weknora-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 6px; }
+      .weknora-chunk-list { display: grid; gap: 10px; max-inline-size: 800px; }
+      .weknora-chunk { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--wk-border); border-radius: 10px; background: color-mix(in srgb, var(--wk-surface) 45%, transparent); }
+      .weknora-chunk-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--wk-text-3); }
+      .weknora-kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; font-size: 13.5px; }
+      .weknora-kv dt { color: var(--wk-text-3); }
+      .weknora-kv dd { margin: 0; word-break: break-all; color: var(--wk-text); }
+      .weknora-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      .weknora-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 4px; }
       .weknora-image { display: inline-block; vertical-align: middle; padding: 2px; max-inline-size: 100%; }
-      .weknora-image img { display: block; max-inline-size: min(240px, 100%); max-block-size: 180px;
-        border-radius: inherit; object-fit: contain; }
-      .weknora-dialog { max-inline-size: min(90vw, 1200px); max-block-size: 90dvh; padding: 12px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
-        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); }
-      .weknora-dialog img { display: block; max-inline-size: 100%; max-block-size: 74dvh;
-        object-fit: contain; margin-block-start: 8px; }
+      .weknora-image img { display: block; max-inline-size: min(240px, 100%); max-block-size: 180px; border-radius: inherit; object-fit: contain; }
+      .weknora-dialog { max-inline-size: min(90vw, 1200px); max-block-size: 90dvh; padding: 14px;
+        border: 1px solid var(--wk-border); border-radius: 10px;
+        background: var(--wk-surface, #252528); color: var(--wk-text, #F2F2F3); }
+      .weknora-dialog img { display: block; max-inline-size: 100%; max-block-size: 74dvh; object-fit: contain; margin-block-start: 8px; }
       .weknora-card summary { min-block-size: 24px; cursor: pointer; }
       .weknora-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .weknora-pending { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+      .weknora-pending { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--wk-text-2); font-size: 13px; }
       .weknora-spinner { inline-size: 14px; block-size: 14px; flex: none;
-        border: 2px solid var(--dsw-alias-border-l1); border-top-color: currentColor;
-        border-radius: 50%; animation: weknora-spin 900ms linear infinite; }
+        border: 2px solid var(--wk-border); border-top-color: #22c55e;
+        border-radius: 50%; animation: weknora-spin 850ms linear infinite; }
       @keyframes weknora-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .weknora-spinner { animation-duration: 2400ms; } }
       .weknora-elapsed { font-variant-numeric: tabular-nums; }
-      .weknora-settings { display: grid; gap: 16px; max-inline-size: 740px; padding-block: 4px 20px; color: var(--dsw-alias-label-primary); }
-      .weknora-set-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px;
-        padding-bottom: 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-set-hero-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; }
-      .weknora-set-card { display: grid; gap: 14px; padding: 16px 18px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
-        background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 45%, transparent); }
-      .weknora-set-card-head { display: grid; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-set-card-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary); }
-      .weknora-set-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 10px 12px; border-radius: 8px; font-size: 13px; border: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-set-banner.is-ok { border-color: color-mix(in srgb, #22c55e 45%, transparent);
-        background: color-mix(in srgb, #22c55e 10%, transparent); }
-      .weknora-set-banner.is-err { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);
-        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); color: var(--dsw-alias-state-error-primary); }
-      .weknora-set-switches { display: grid; border-top: 1px solid var(--dsw-alias-border-l1); margin-top: 2px; }
-      .weknora-set-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px;
-        padding: 12px 0; border-bottom: 1px solid var(--dsw-alias-border-l1); cursor: pointer; }
-      .weknora-set-switch-row:last-child { border-bottom: 0; padding-bottom: 2px; }
-      .weknora-set-switch-meta { display: grid; gap: 3px; min-inline-size: 0; }
-      .weknora-set-switch-title { font-size: 13.5px; font-weight: 500; color: var(--dsw-alias-label-primary); }
-      .weknora-switch { position: relative; inline-size: 38px; block-size: 22px; flex: none; display: inline-block; }
+      .weknora-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .weknora-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: start; }
+      .weknora-field { display: grid; gap: 6px; align-content: start; }
+      .weknora-field label { font-weight: 500; font-size: 13px; color: var(--wk-text); }
+      .weknora-input { inline-size: 100%; box-sizing: border-box; block-size: 34px; padding: 0 10px;
+        border: 1px solid var(--wk-border); border-radius: 6px;
+        background: var(--dsw-alias-markdown-code-block, #1C1C1F); color: var(--wk-text); font: inherit; font-size: 13px;
+        transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
+      textarea.weknora-input { block-size: auto; padding: 8px 10px; }
+      .weknora-input:focus-visible { outline: none; border-color: #22c55e;
+        box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22); }
+      .weknora-input-wrap { position: relative; display: flex; align-items: center; }
+      .weknora-input-wrap .weknora-input { padding-inline-end: 34px; }
+      .weknora-input-icon-left { position: relative; display: flex; align-items: center; flex: 1; min-inline-size: 0; }
+      .weknora-input-icon-left > svg { position: absolute; left: 9px; color: var(--wk-text-3); pointer-events: none; flex: none; }
+      .weknora-input-icon-left > input { padding-inline-start: 30px; }
+      .weknora-input-action { position: absolute; right: 4px; border: 0; background: transparent; color: var(--wk-text-3);
+        inline-size: 26px; block-size: 26px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+      .weknora-input-action:hover { color: var(--wk-text); background: var(--wk-hover); }
+
+      /* Dropdown / Menu */
+      .weknora-menu-anchor { position: relative; display: inline-flex; }
+      .weknora-dropdown { position: absolute; top: calc(100% + 6px); left: 0; z-index: 80; min-inline-size: 220px;
+        max-inline-size: min(320px, 90vw); padding: 6px; border-radius: 10px;
+        border: 1px solid var(--wk-border); background: var(--wk-surface);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.18);
+        display: flex; flex-direction: column; gap: 4px; }
+      .weknora-dropdown.is-right { left: auto; right: 0; }
+      .weknora-dropdown-list { max-block-size: 260px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; }
+      .weknora-dropdown-item { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        width: 100%; min-block-size: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent;
+        color: var(--wk-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+        transition: background-color 150ms ease-out; }
+      .weknora-dropdown-item:hover { background: var(--wk-hover); }
+      .weknora-dropdown-item.is-active { background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
+      .weknora-dropdown-item.is-danger { color: var(--wk-danger); }
+      .weknora-dropdown-item.is-danger:hover { background: rgba(248, 113, 113, 0.1); }
+      .weknora-dropdown-sep { height: 1px; background: var(--wk-border); margin: 3px 4px; }
+      .weknora-dropdown-label { font-size: 11px; font-weight: 600; color: var(--wk-text-3); padding: 4px 8px 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+      /* Switch */
+      .weknora-switch { position: relative; inline-size: 36px; block-size: 20px; flex: none; display: inline-block; }
       .weknora-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
       .weknora-switch-track { position: absolute; inset: 0; border-radius: 999px;
-        background: var(--dsw-alias-border-l1); transition: background-color 160ms ease; }
-      .weknora-switch-track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
-        border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.28); transition: transform 160ms ease; }
-      .weknora-switch input:checked + .weknora-switch-track { background: #16a34a; }
+        background: color-mix(in srgb, var(--wk-text-3) 35%, transparent); transition: background-color 150ms ease-out; }
+      .weknora-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+        border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 150ms ease-out; }
+      .weknora-switch input:checked + .weknora-switch-track { background: #22c55e; }
       .weknora-switch input:checked + .weknora-switch-track::after { transform: translateX(16px); }
       .weknora-switch input:focus-visible + .weknora-switch-track { outline: 2px solid #22c55e; outline-offset: 2px; }
-      .weknora-set-details { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
-        background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 45%, transparent); overflow: hidden; }
-      .weknora-set-details > summary { list-style: none; display: flex; align-items: center; justify-content: space-between;
-        padding: 13px 18px; font-size: 14px; font-weight: 600; cursor: pointer; user-select: none; }
+
+      /* Settings (macOS grouped tabs + sticky footer) */
+      .weknora-settings { display: flex; flex-direction: column; min-block-size: 0; max-inline-size: 720px; color: var(--wk-text); }
+      .weknora-set-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; }
+      .weknora-set-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; }
+      .weknora-set-status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 999px;
+        border: 1px solid var(--wk-border); color: var(--wk-text-2); }
+      .weknora-set-status-pill.is-ok { color: #4ade80; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }
+      .weknora-set-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--wk-border); margin-bottom: 18px; }
+      .weknora-set-tab { position: relative; padding: 8px 12px; border: 0; background: transparent; color: var(--wk-text-2);
+        font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: color 150ms ease-out; }
+      .weknora-set-tab:hover { color: var(--wk-text); }
+      .weknora-set-tab.is-active { color: var(--wk-text); }
+      .weknora-set-tab.is-active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: #22c55e; }
+      .weknora-set-body { display: grid; gap: 16px; padding-bottom: 20px; }
+      .weknora-set-section { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--wk-border); border-radius: 10px;
+        background: color-mix(in srgb, var(--wk-surface) 38%, transparent); }
+      .weknora-set-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 9px 12px; border-radius: 8px; font-size: 12.5px; border: 1px solid var(--wk-border); }
+      .weknora-set-banner.is-ok { border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); color: #4ade80; }
+      .weknora-set-banner.is-err { border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); color: #f87171; }
+      .weknora-set-switches { display: grid; }
+      .weknora-set-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+        padding: 11px 0; border-bottom: 1px solid var(--wk-border); cursor: pointer; }
+      .weknora-set-switch-row:first-child { padding-top: 2px; }
+      .weknora-set-switch-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+      .weknora-set-switch-meta { display: grid; gap: 2px; min-inline-size: 0; }
+      .weknora-set-switch-title { font-size: 13.5px; font-weight: 500; color: var(--wk-text); }
+      .weknora-set-details { border: 1px solid var(--wk-border); border-radius: 8px; overflow: hidden; }
+      .weknora-set-details > summary { list-style: none; display: flex; align-items: center; gap: 6px;
+        padding: 10px 12px; font-size: 13px; font-weight: 500; color: var(--wk-text-2); cursor: pointer; user-select: none; }
       .weknora-set-details > summary::-webkit-details-marker { display: none; }
-      .weknora-set-details > summary::after { content: '▾'; font-size: 12px; color: var(--dsw-alias-label-caption); transition: transform 160ms; }
-      .weknora-set-details[open] > summary::after { transform: rotate(180deg); }
-      .weknora-set-details-body { display: grid; gap: 14px; padding: 14px 18px 16px; border-top: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-set-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; }
-      .weknora-field { display: grid; gap: 6px; align-content: start; }
-      .weknora-field label { font-weight: 500; font-size: 13px; color: var(--dsw-alias-label-primary); }
-      .weknora-input { inline-size: 100%; box-sizing: border-box; min-block-size: 34px; padding: 6px 10px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
-        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13.5px;
-        transition: border-color 140ms, box-shadow 140ms; }
-      .weknora-input:focus-visible { outline: none; border-color: #22c55e;
-        box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 28%, transparent); }
-      .weknora-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .weknora-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; align-items: start; }
-      .weknora-kb-picker { display: grid; gap: 10px; padding: 12px 14px;
-        border: 1px solid color-mix(in srgb, #22c55e 35%, var(--dsw-alias-border-l1));
-        border-radius: 8px; background: color-mix(in srgb, #22c55e 6%, transparent); }
-      .weknora-kb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
-        max-block-size: 260px; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 2px; }
-      .weknora-kb-option { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
-        padding: 7px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
-        background: var(--dsw-alias-markdown-code-block); transition: border-color 140ms, background-color 140ms; }
-      .weknora-kb-option:hover { border-color: color-mix(in srgb, #22c55e 50%, var(--dsw-alias-border-l1)); }
-      .weknora-kb-option.is-selected { border-color: color-mix(in srgb, #22c55e 60%, transparent);
-        background: color-mix(in srgb, #22c55e 12%, transparent); }
-      .weknora-kb-option-meta { display: grid; gap: 1px; min-inline-size: 0; }
-      .weknora-kb-option-meta strong { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-kb-option-meta code { font-size: 11px; color: var(--dsw-alias-label-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-ok { color: #22c55e; }
+      .weknora-set-details > summary::before { content: '▸'; font-size: 11px; color: var(--wk-text-3); transition: transform 150ms ease-out; }
+      .weknora-set-details[open] > summary::before { transform: rotate(90deg); }
+      .weknora-set-details > summary:hover { color: var(--wk-text); background: var(--wk-hover); }
+      .weknora-set-details-body { display: grid; gap: 12px; padding: 12px; border-top: 1px solid var(--wk-border); }
+      .weknora-set-footer { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 12px 0 4px; margin-top: 8px; border-top: 1px solid var(--wk-border);
+        background: var(--wk-bg); }
+      .weknora-set-kb-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+        min-block-size: 34px; padding: 4px 10px; border: 1px solid var(--wk-border); border-radius: 6px;
+        background: var(--dsw-alias-markdown-code-block, #1C1C1F); color: var(--wk-text); font: inherit; font-size: 13px; cursor: pointer; text-align: start; }
+      .weknora-set-kb-trigger:hover { border-color: color-mix(in srgb, var(--wk-text-3) 55%, var(--wk-border)); }
+
+      /* Workbench shell & 48px Topbar */
       .weknora-wb { display: flex; flex-direction: column; height: 100%; min-block-size: 0; overflow: hidden;
-        color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base, transparent); }
-      .weknora-wb-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-        padding: 10px 16px; border-bottom: 1px solid var(--dsw-alias-border-l1); flex: none; }
-      .weknora-wb-crumb { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; min-inline-size: 0; }
-      .weknora-wb-crumb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 200px; }
-      .weknora-wb-notice { flex: 1 1 180px; max-inline-size: 540px; min-inline-size: 0;
-        display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px;
-        border: 1px solid color-mix(in srgb, #f59e0b 38%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #f59e0b 10%, transparent);
-        color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 1.35; }
-      .weknora-wb-notice svg { flex: none; color: #d97706; }
+        color: var(--wk-text); background: var(--wk-bg); }
+      .weknora-wb-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        block-size: 48px; padding: 0 14px; border-bottom: 1px solid var(--wk-border); flex: none;
+        background: var(--wk-bg); }
+      .weknora-wb-top-left { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
+      .weknora-wb-top-right { display: flex; align-items: center; gap: 6px; flex: none; }
+      .weknora-kb-switcher { display: inline-flex; align-items: center; gap: 7px; block-size: 30px; padding: 0 10px;
+        border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--wk-text);
+        font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; max-inline-size: 220px;
+        transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+      .weknora-kb-switcher:hover, .weknora-kb-switcher[aria-expanded="true"] { background: var(--wk-hover); border-color: var(--wk-border); }
+      .weknora-kb-switcher-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-wb-navtabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+        border-radius: 7px; background: color-mix(in srgb, var(--wk-surface) 60%, transparent); border: 1px solid var(--wk-border); }
+      .weknora-wb-navtab { display: inline-flex; align-items: center; gap: 5px; block-size: 26px; padding: 0 10px; font-size: 12.5px;
+        border: 0; border-radius: 5px; background: transparent; color: var(--wk-text-2); cursor: pointer; font: inherit; font-weight: 500;
+        transition: background-color 150ms ease-out, color 150ms ease-out; }
+      .weknora-wb-navtab:hover { color: var(--wk-text); }
+      .weknora-wb-navtab.is-active { color: #22c55e; background: var(--wk-accent-bg); }
+      .weknora-wb-notice { flex: 0 1 380px; min-inline-size: 0; display: inline-flex; align-items: center; gap: 6px;
+        padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(245, 158, 11, 0.28);
+        background: rgba(245, 158, 11, 0.08); color: var(--wk-text-2); font-size: 12px; }
+      .weknora-wb-notice svg { flex: none; color: #f59e0b; }
       .weknora-wb-notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-wb-shell { display: flex; flex: 1; min-block-size: 0; overflow: hidden; }
-      .weknora-wb-tree-pane { width: 224px; flex: none; display: flex; flex-direction: column; min-block-size: 0;
-        border-inline-end: 1px solid var(--dsw-alias-border-l1);
-        background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 32%, transparent); }
-      .weknora-wb-tree-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px; flex: none;
-        border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-wb-tree-search { inline-size: 100%; min-inline-size: 0; flex: 1; box-sizing: border-box;
-        block-size: 28px; padding: 3px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px;
-        background: var(--dsw-alias-bg-base, transparent); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; }
-      .weknora-wb-tree-search:focus-visible { outline: none; border-color: #22c55e; }
-      .weknora-wb-tree-scroll { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
-        padding: 8px 6px 14px; display: flex; flex-direction: column; gap: 2px; }
-      .weknora-wb-tree-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 2px; }
-      .weknora-wb-tree-folder { display: flex; align-items: center; gap: 6px; width: 100%; text-align: start;
-        padding: 5px 8px; border: 0; border-radius: 7px; background: transparent;
-        color: var(--dsw-alias-label-caption); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-      .weknora-wb-tree-folder:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); color: var(--dsw-alias-label-primary); }
-      .weknora-wb-tree-children { padding-inline-start: 12px; display: flex; flex-direction: column; gap: 1px;
-        border-inline-start: 1px solid var(--dsw-alias-border-l1); margin-inline-start: 13px; }
-      .weknora-wb-tree-node { display: flex; align-items: center; gap: 6px; width: 100%; text-align: start;
-        padding: 6px 8px; border: 0; border-radius: 7px; background: transparent;
-        color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer;
-        transition: background-color 120ms, color 120ms; }
-      .weknora-wb-tree-node:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }
-      .weknora-wb-tree-node.is-active { background: color-mix(in srgb, #16a34a 12%, transparent); color: #16a34a; font-weight: 600; }
-      .weknora-wb-tree-label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-wb-tree-count { flex: none; font-size: 11px; color: var(--dsw-alias-label-caption);
-        padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-markdown-code-block); font-variant-numeric: tabular-nums; }
-      .weknora-wb-tree-node.is-active .weknora-wb-tree-count { color: #16a34a; background: color-mix(in srgb, #16a34a 14%, transparent); }
-      .weknora-wb-tree-tags { padding-inline-start: 14px; margin-inline-start: 13px; margin-block: 2px 4px;
-        border-inline-start: 1px dashed var(--dsw-alias-border-l1); display: flex; flex-direction: column; gap: 1px; }
-      .weknora-wb-tree-tag { display: flex; align-items: center; gap: 6px; width: 100%; text-align: start;
-        padding: 4px 8px; border: 0; border-radius: 6px; background: transparent;
-        color: var(--dsw-alias-label-caption); font: inherit; font-size: 12px; cursor: pointer; }
-      .weknora-wb-tree-tag:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); color: var(--dsw-alias-label-primary); }
-      .weknora-wb-tree-tag.is-active { color: #16a34a; background: color-mix(in srgb, #16a34a 10%, transparent); font-weight: 500; }
+      .weknora-wb-shell { display: flex; flex: 1; min-block-size: 0; overflow: hidden; position: relative; }
       .weknora-wb-main { flex: 1; min-inline-size: 0; display: flex; min-block-size: 0; overflow: hidden; }
-      .weknora-wb-list-pane { width: 316px; flex: none; display: flex; flex-direction: column; min-block-size: 0;
-        border-inline-end: 1px solid var(--dsw-alias-border-l1); overflow: hidden; }
-      .weknora-wb-list-head { flex: none; display: grid; gap: 8px; padding: 10px 12px;
-        border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-wb-list-title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-inline-size: 0; }
+
+      /* Resizer handle */
+      .weknora-resizer { width: 5px; margin-inline: -2px; flex: none; cursor: col-resize; position: relative; z-index: 5; }
+      .weknora-resizer::after { content: ''; position: absolute; inset-block: 0; left: 2px; width: 1px; background: var(--wk-border); transition: background-color 150ms ease-out, width 150ms ease-out; }
+      .weknora-resizer:hover::after, .weknora-resizer.is-dragging::after { background: #22c55e; width: 2px; left: 1.5px; }
+
+      /* Document List Pane */
+      .weknora-wb-list-pane { flex: none; display: flex; flex-direction: column; min-block-size: 0; overflow: hidden;
+        background: var(--wk-sidebar); }
+      .weknora-wb-list-head { flex: none; display: grid; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--wk-border); }
+      .weknora-wb-list-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .weknora-wb-list-title { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--wk-text); }
+      .weknora-wb-count-pill { font-size: 11.5px; font-weight: 500; color: var(--wk-text-3); padding: 0 6px; border-radius: 999px;
+        background: var(--wk-hover); font-variant-numeric: tabular-nums; }
       .weknora-wb-list-search-row { display: flex; align-items: center; gap: 6px; }
+      .weknora-wb-search-input { inline-size: 100%; min-inline-size: 0; block-size: 30px; padding: 0 8px 0 30px; box-sizing: border-box;
+        border: 1px solid var(--wk-border); border-radius: 6px; background: var(--wk-bg); color: var(--wk-text);
+        font: inherit; font-size: 12.5px; transition: border-color 150ms ease-out; }
+      .weknora-wb-search-input:focus-visible { outline: none; border-color: #22c55e; }
+      .weknora-wb-status-bar { display: flex; align-items: center; gap: 4px; }
+      .weknora-wb-status-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: 5px;
+        background: transparent; color: var(--wk-text-3); font: inherit; font-size: 11.5px; cursor: pointer;
+        transition: background-color 150ms ease-out, color 150ms ease-out; font-variant-numeric: tabular-nums; }
+      .weknora-wb-status-pill:hover { background: var(--wk-hover); color: var(--wk-text); }
+      .weknora-wb-status-pill.is-active { background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
       .weknora-wb-doclist { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
-        padding: 6px; display: flex; flex-direction: column; gap: 3px; }
-      .weknora-wb-doclist.is-dragging { outline: 2px dashed #22c55e; outline-offset: -6px; background: color-mix(in srgb, #22c55e 6%, transparent); }
-      .weknora-wb-docitem { display: flex; align-items: flex-start; gap: 9px; padding: 8px 9px; border-radius: 8px;
-        border: 1px solid transparent; cursor: pointer; transition: background-color 120ms, border-color 120ms; }
-      .weknora-wb-docitem:hover { background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 70%, transparent); }
-      .weknora-wb-docitem.is-active { border-color: color-mix(in srgb, #16a34a 42%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #16a34a 10%, transparent); }
-      .weknora-wb-docitem-body { flex: 1; min-inline-size: 0; display: grid; gap: 3px; }
-      .weknora-wb-docitem-title { font-size: 13px; font-weight: 500; line-height: 1.35;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-wb-docitem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-        font-size: 11.5px; color: var(--dsw-alias-label-caption); }
-      .weknora-wb-detail-pane { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; min-block-size: 0; overflow: hidden; }
-      .weknora-wb-detail-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-        padding: 12px 18px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      .weknora-wb-detail-title { display: flex; align-items: center; gap: 8px; min-inline-size: 0; flex: 1; }
-      .weknora-wb-detail-title strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-wb-detail-body { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
-        padding: 16px 20px 24px; display: grid; gap: 12px; align-content: start; }
-      .weknora-wb-detail-empty { flex: 1; display: grid; place-content: center; text-align: center; gap: 10px;
-        padding: 36px 24px; color: var(--dsw-alias-label-caption); }
-      @media (max-width: 980px) {
-        .weknora-wb-tree-pane { width: 184px; }
-        .weknora-wb-list-pane { width: 256px; }
-      }
-      @media (max-width: 760px) {
-        .weknora-wb-main { flex-direction: column; }
-        .weknora-wb-list-pane { width: 100%; max-block-size: 42%; border-inline-end: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
-      }
-      .weknora-wb-select { padding: 5px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-lg);
-        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); font: inherit; font-weight: 500; }
-      .weknora-wb-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-        padding: 12px 20px; flex: none; }
-      .weknora-wb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .weknora-wb-search { inline-size: 220px; max-inline-size: 100%; }
-      .weknora-btn-primary { background: #16a34a; color: #fff; border-color: #16a34a; font-weight: 500; padding: 4px 12px; }
-      .weknora-btn-primary:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
-      .weknora-btn-danger { color: var(--dsw-alias-state-error-primary); }
-      .weknora-wb-content { flex: 1; min-block-size: 0; overflow: auto; padding: 0 20px 24px; }
-      .weknora-wb-content.is-dragging { outline: 2px dashed #22c55e; outline-offset: -8px; background: color-mix(in srgb, #22c55e 6%, transparent); }
-      .weknora-wb-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-      .weknora-wb-table th { text-align: start; font-weight: 500; color: var(--dsw-alias-label-caption);
-        padding: 10px 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12.5px; }
-      .weknora-wb-table td { padding: 12px; border-bottom: 1px solid var(--dsw-alias-border-l1); vertical-align: middle; }
-      .weknora-wb-table tbody tr { cursor: pointer; }
-      .weknora-wb-table tbody tr:hover { background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 55%, transparent); }
-      .weknora-wb-table tbody tr.is-active { background: color-mix(in srgb, #22c55e 10%, var(--dsw-alias-markdown-code-block)); }
-      .weknora-wb-filecell { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
-      .weknora-wb-fileicon { display: inline-flex; align-items: center; justify-content: center; flex: none;
-        inline-size: 34px; block-size: 34px; border-radius: 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
-        background: var(--dsw-alias-markdown-code-block); border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-caption); }
-      .weknora-wb-fileicon.is-pdf { color: #ef4444; border-color: color-mix(in srgb, #ef4444 35%, transparent); }
-      .weknora-wb-fileicon.is-doc { color: #3b82f6; border-color: color-mix(in srgb, #3b82f6 35%, transparent); }
-      .weknora-wb-fileicon.is-xls { color: #22c55e; border-color: color-mix(in srgb, #22c55e 35%, transparent); }
-      .weknora-wb-fileicon.is-url { color: #a855f7; border-color: color-mix(in srgb, #a855f7 35%, transparent); }
-      .weknora-wb-fileicon.is-faq { color: #f59e0b; border-color: color-mix(in srgb, #f59e0b 35%, transparent); }
-      .weknora-wb-filemeta { display: grid; gap: 2px; min-inline-size: 0; }
-      .weknora-wb-filename { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 460px; }
-      .weknora-wb-sub { font-size: 12px; color: var(--dsw-alias-label-caption); }
-      .weknora-wb-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
-      .weknora-wb-dot { inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--dsw-alias-label-caption); }
-      .weknora-wb-dot.is-ok { background: #22c55e; }
+        padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+      .weknora-wb-doclist.is-dragging { outline: 2px dashed #22c55e; outline-offset: -6px; background: var(--wk-accent-bg); }
+      .weknora-wb-docitem { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; min-block-size: 56px;
+        box-sizing: border-box; border-radius: 8px; border: 0; cursor: pointer;
+        transition: background-color 150ms ease-out; }
+      .weknora-wb-docitem:hover { background: var(--wk-hover); }
+      .weknora-wb-docitem.is-active { background: var(--wk-accent-bg); }
+      .weknora-wb-docitem.is-active:hover { background: var(--wk-accent-bg-hover); }
+      .weknora-wb-doccheck { inline-size: 15px; block-size: 15px; margin: 6px 0 0; flex: none; accent-color: #22c55e; cursor: pointer;
+        opacity: 0; transition: opacity 150ms ease-out; }
+      .weknora-wb-docitem:hover .weknora-wb-doccheck,
+      .weknora-wb-doccheck:checked,
+      .weknora-wb-doclist.is-batch .weknora-wb-doccheck { opacity: 1; }
+      .weknora-wb-doccheck-slot { width: 0; overflow: hidden; flex: none; transition: width 150ms ease-out, margin 150ms ease-out; }
+      .weknora-wb-docitem:hover .weknora-wb-doccheck-slot,
+      .weknora-wb-docitem.is-checked .weknora-wb-doccheck-slot,
+      .weknora-wb-doclist.is-batch .weknora-wb-doccheck-slot { width: 16px; }
+      .weknora-wb-docitem-body { flex: 1; min-inline-size: 0; display: grid; gap: 4px; }
+      .weknora-wb-docitem-title { font-size: 13px; font-weight: 500; line-height: 1.38; color: var(--wk-text);
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+      .weknora-wb-docitem.is-active .weknora-wb-docitem-title { color: #f2f2f3; }
+      .weknora-wb-docitem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+        font-size: 11px; color: var(--wk-text-3); line-height: 1.2; }
+      .weknora-wb-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--wk-text-3); flex: none; }
+      .weknora-wb-dot.is-ok { background: #22c55e; opacity: 0.78; }
       .weknora-wb-dot.is-proc { background: #f59e0b; }
-      .weknora-wb-dot.is-err { background: var(--dsw-alias-state-error-primary); }
-      .weknora-wb-panel { margin: 0 20px 14px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); display: grid; gap: 12px; flex: none; }
-      .weknora-wb-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--dsw-alias-border-l1); padding-bottom: 8px; }
-      .weknora-wb-drop { border: 1.5px dashed var(--dsw-alias-border-l1); border-radius: 8px; padding: 22px 16px;
-        text-align: center; cursor: pointer; display: grid; gap: 6px; }
+      .weknora-wb-dot.is-err { background: #f87171; }
+      .weknora-wb-status { display: inline-flex; align-items: center; gap: 4px; }
+
+      /* Unified SVG File Type Icon */
+      .weknora-filetype-icon { inline-size: 28px; block-size: 28px; border-radius: 6px; flex: none; margin-top: 1px;
+        display: inline-flex; align-items: center; justify-content: center; }
+
+      /* Document Detail / Preview Pane */
+      .weknora-wb-detail-pane { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; min-block-size: 0; overflow: hidden; background: var(--wk-bg); }
+      .weknora-wb-detail-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        block-size: 46px; padding: 0 20px; border-bottom: 1px solid var(--wk-border); }
+      .weknora-wb-detail-title { display: flex; align-items: center; gap: 8px; min-inline-size: 0; flex: 1; }
+      .weknora-wb-detail-title strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wk-text); }
+      .weknora-wb-detail-subbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 0 20px; block-size: 38px; border-bottom: 1px solid var(--wk-border); }
+      .weknora-wb-subtabs { display: flex; align-items: center; gap: 4px; height: 100%; }
+      .weknora-wb-subtab { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 10px;
+        border: 0; background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+        transition: color 150ms ease-out; }
+      .weknora-wb-subtab:hover { color: var(--wk-text); }
+      .weknora-wb-subtab.is-active { color: #22c55e; }
+      .weknora-wb-subtab.is-active::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 2px; background: #22c55e; }
+      .weknora-wb-detail-body { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
+        padding: 24px 36px 36px; display: flex; flex-direction: column; align-items: stretch; }
+      .weknora-wb-detail-body.is-frame { padding: 0; overflow: hidden; }
+      .weknora-wb-reader-wrap { inline-size: 100%; max-inline-size: 800px; margin-inline: auto; display: grid; gap: 14px; }
+      .weknora-wb-origin-frame { width: 100%; height: 100%; border: 0; background: #fff; flex: 1; }
+      .weknora-wb-detail-empty { flex: 1; display: grid; place-content: center; text-align: center; gap: 8px;
+        padding: 36px 24px; color: var(--wk-text-3); }
+      .weknora-wb-panel { margin: 12px 20px 0; padding: 14px 16px; border: 1px solid var(--wk-border);
+        border-radius: 10px; background: var(--wk-surface); display: grid; gap: 12px; flex: none; }
+      .weknora-wb-tabs { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--wk-border); padding-bottom: 8px; }
+      .weknora-wb-drop { border: 1.5px dashed var(--wk-border); border-radius: 8px; padding: 22px 16px;
+        text-align: center; cursor: pointer; display: grid; gap: 6px; transition: border-color 150ms ease-out; }
       .weknora-wb-drop:hover { border-color: #22c55e; }
       .weknora-wb-textarea { min-block-size: 110px; resize: vertical; font-family: inherit; }
-      .weknora-wb-empty { padding: 48px 20px; text-align: center; color: var(--dsw-alias-label-caption); display: grid; gap: 10px; justify-items: center; }
-      .weknora-wb-drawer { margin: 0 20px 14px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); display: grid; gap: 10px;
-        max-block-size: 46vh; overflow: auto; flex: none; }
-      .weknora-wb-navtabs { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; }
-      .weknora-wb-navtab { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 13px;
-        border: 1px solid transparent; border-radius: var(--dsw-radius-lg); background: transparent;
-        color: var(--dsw-alias-label-caption); cursor: pointer; font: inherit; }
-      .weknora-wb-navtab:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-markdown-code-block); }
-      .weknora-wb-navtab.is-active { color: #22c55e; border-color: color-mix(in srgb, #22c55e 40%, transparent);
-        background: color-mix(in srgb, #22c55e 10%, transparent); font-weight: 500; }
-      .weknora-wiki-layout { display: grid; grid-template-columns: 260px 1fr; flex: 1; min-block-size: 0; overflow: hidden; }
-      .weknora-wiki-sidebar { border-inline-end: 1px solid var(--dsw-alias-border-l1); display: flex; flex-direction: column;
-        min-block-size: 0; overflow: hidden; padding: 12px; gap: 8px; }
-      .weknora-wiki-tree { flex: 1; min-block-size: 0; overflow: auto; display: grid; gap: 2px; align-content: start; }
-      .weknora-wiki-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
-        text-align: start; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
-        color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; }
-      .weknora-wiki-item:hover { background: var(--dsw-alias-markdown-code-block); }
-      .weknora-wiki-item.is-active { color: #22c55e; background: color-mix(in srgb, #22c55e 12%, transparent); font-weight: 500; }
-      .weknora-wiki-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .weknora-wiki-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
-        text-align: start; padding: 5px 6px; border: 0; border-radius: 6px; background: transparent;
-        color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-      .weknora-wiki-folder-head:hover { background: var(--dsw-alias-markdown-code-block); }
-      .weknora-wiki-children { padding-inline-start: 14px; display: grid; gap: 2px; }
-      .weknora-wiki-reader { flex: 1; min-block-size: 0; overflow: auto; padding: 20px 28px; display: grid; gap: 14px; align-content: start; }
-      .weknora-wiki-link { color: #22c55e; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
-      .weknora-wiki-link:hover { opacity: 0.85; }
-      .weknora-graph-layout { display: grid; grid-template-columns: 1fr 280px; flex: 1; min-block-size: 0; overflow: hidden; }
-      .weknora-graph-layout.no-inspector { grid-template-columns: 1fr; }
-      .weknora-graph-stage { position: relative; min-block-size: 0; overflow: hidden; user-select: none; cursor: grab; }
+      .weknora-wb-empty { padding: 44px 20px; text-align: center; color: var(--wk-text-3); display: grid; gap: 10px; justify-items: center; }
+      .weknora-wb-batchbar { margin: 6px 8px 2px; padding: 6px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+        border: 1px solid rgba(34, 197, 94, 0.35); border-radius: 8px; background: var(--wk-accent-bg); flex: none; }
+      .weknora-wb-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px;
+        border-top: 1px solid var(--wk-border); flex: none; }
+      .weknora-wb-tagrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px;
+        border-radius: 6px; border: 1px solid var(--wk-border); }
+      .weknora-wb-select { block-size: 28px; padding: 0 8px; border: 1px solid var(--wk-border); border-radius: 6px;
+        background: var(--wk-bg); color: var(--wk-text); font: inherit; font-size: 12px; }
+
+      /* Wiki 3-column Notion/Obsidian layout */
+      .weknora-wiki-layout { display: flex; flex: 1; min-block-size: 0; overflow: hidden; }
+      .weknora-wiki-sidebar { flex: none; display: flex; flex-direction: column; min-block-size: 0; overflow: hidden;
+        padding: 10px; gap: 8px; background: var(--wk-sidebar); }
+      .weknora-wiki-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 2px; border-radius: 7px;
+        background: var(--wk-bg); border: 1px solid var(--wk-border); }
+      .weknora-wiki-seg-btn { block-size: 26px; border: 0; border-radius: 5px; background: transparent; color: var(--wk-text-2);
+        font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        transition: background-color 150ms ease-out, color 150ms ease-out; }
+      .weknora-wiki-seg-btn:hover { color: var(--wk-text); }
+      .weknora-wiki-seg-btn.is-active { background: var(--wk-accent-bg); color: #22c55e; }
+      .weknora-wiki-tree { flex: 1; min-block-size: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+        display: flex; flex-direction: column; gap: 2px; }
+      .weknora-wiki-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-inline-size: 0;
+        block-size: 30px; text-align: start; padding: 0 8px; border: 0; border-radius: 6px; background: transparent;
+        color: var(--wk-text-2); font: inherit; font-size: 13px; cursor: pointer; box-sizing: border-box;
+        transition: background-color 150ms ease-out, color 150ms ease-out; }
+      .weknora-wiki-item:hover { background: var(--wk-hover); color: var(--wk-text); }
+      .weknora-wiki-item.is-active { color: #22c55e; background: var(--wk-accent-bg); font-weight: 500; }
+      .weknora-wiki-item-label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-wiki-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-inline-size: 0;
+        block-size: 30px; text-align: start; padding: 0 6px; border: 0; border-radius: 6px; background: transparent;
+        color: var(--wk-text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; box-sizing: border-box; }
+      .weknora-wiki-folder-head:hover { background: var(--wk-hover); }
+      .weknora-wiki-children { padding-inline-start: 12px; margin-inline-start: 8px; border-inline-start: 1px solid var(--wk-border);
+        display: flex; flex-direction: column; gap: 1px; min-inline-size: 0; }
+      .weknora-wiki-main { flex: 1; min-inline-size: 0; display: flex; min-block-size: 0; overflow: hidden; position: relative; }
+      .weknora-wiki-reader { flex: 1; min-inline-size: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px 40px 48px; }
+      .weknora-wiki-article { max-inline-size: 800px; margin-inline: auto; display: grid; gap: 14px; }
+      .weknora-wiki-navrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-block-size: 28px; }
+      .weknora-wiki-crumb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--wk-text-3); min-inline-size: 0; }
+      .weknora-wiki-h1 { margin: 4px 0 0; font-size: 26px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; color: var(--wk-text); }
+      .weknora-wiki-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wk-text-3); padding-bottom: 12px; border-bottom: 1px solid var(--wk-border); }
+      .weknora-wiki-link { color: #4ade80; background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+        border-bottom: 1px solid rgba(74, 222, 128, 0.35); transition: border-color 150ms ease-out; }
+      .weknora-wiki-link:hover { border-bottom-color: #4ade80; }
+      .weknora-wiki-aside { width: 212px; flex: none; border-inline-start: 1px solid var(--wk-border); padding: 20px 14px;
+        overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; }
+      .weknora-wiki-aside-sec { display: grid; gap: 6px; }
+      .weknora-wiki-aside-title { font-size: 11.5px; font-weight: 600; color: var(--wk-text-3); text-transform: uppercase; letter-spacing: 0.04em; padding-inline: 6px; }
+      .weknora-wiki-toc-list { display: grid; gap: 2px; }
+      .weknora-wiki-toc-btn { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent;
+        color: var(--wk-text-3); font: inherit; font-size: 12px; line-height: 1.4; padding: 4px 6px; border-radius: 5px;
+        cursor: pointer; text-align: start; transition: color 150ms ease-out, background-color 150ms ease-out; }
+      .weknora-wiki-toc-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-wiki-toc-btn:hover { color: var(--wk-text); background: var(--wk-hover); }
+      .weknora-wiki-toc-btn.is-active { color: #22c55e; font-weight: 500; background: var(--wk-accent-bg); }
+      .weknora-wiki-rel-btn { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent;
+        color: var(--wk-text-2); font: inherit; font-size: 12.5px; padding: 4px 6px; border-radius: 5px; cursor: pointer; text-align: start; }
+      .weknora-wiki-rel-btn:hover { color: #4ade80; background: var(--wk-hover); }
+      .weknora-wiki-rel-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .weknora-wiki-hovercard { position: fixed; z-index: 95; width: 280px; padding: 10px 12px; border-radius: 10px;
+        border: 1px solid var(--wk-border); background: var(--wk-surface); pointer-events: none;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42); display: grid; gap: 5px; }
+      @media (max-width: 1080px) { .weknora-wiki-aside { display: none; } }
+      @media (max-width: 760px) { .weknora-wiki-reader { padding: 18px 20px 36px; } }
+
+      /* Knowledge Graph (Obsidian style) */
+      .weknora-graph-wrap { display: flex; flex-direction: column; flex: 1; min-block-size: 0; overflow: hidden; position: relative; background: var(--wk-bg); }
+      .weknora-graph-layout { display: flex; flex: 1; min-block-size: 0; overflow: hidden; position: relative; }
+      .weknora-graph-stage { position: relative; flex: 1; min-block-size: 0; overflow: hidden; user-select: none; cursor: grab; }
       .weknora-graph-stage:active { cursor: grabbing; }
       .weknora-graph-svg { width: 100%; height: 100%; display: block; }
-      .weknora-graph-inspector { border-inline-start: 1px solid var(--dsw-alias-border-l1); padding: 14px 16px;
-        overflow: auto; display: grid; gap: 12px; align-content: start; background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 45%, transparent); }
-      .weknora-graph-legend { position: absolute; left: 14px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 8px;
-        padding: 6px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1);
-        background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 90%, transparent); font-size: 12px; }
-      .weknora-graph-legend-item { display: inline-flex; align-items: center; gap: 5px; }
-      .weknora-graph-legend-btn { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border: 1px solid transparent;
-        border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; cursor: pointer; }
-      .weknora-graph-legend-btn:hover { background: var(--dsw-alias-markdown-code-block); }
-      .weknora-graph-legend-btn.is-off { opacity: 0.4; text-decoration: line-through; }
-      .weknora-wiki-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px;
-        background: color-mix(in srgb, var(--dsw-alias-markdown-code-block) 55%, transparent); }
-      .weknora-wiki-toc-btn { border: 0; background: transparent; color: var(--dsw-alias-label-caption);
-        font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5px; cursor: pointer; }
-      .weknora-wiki-toc-btn:hover { color: #22c55e; background: color-mix(in srgb, #22c55e 10%, transparent); }
+      .weknora-graph-topbar { position: absolute; top: 12px; left: 14px; right: 14px; z-index: 20;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none; }
+      .weknora-graph-bar-group { display: inline-flex; align-items: center; gap: 6px; padding: 4px; border-radius: 9px;
+        border: 1px solid var(--wk-border); background: color-mix(in srgb, var(--wk-surface) 92%, transparent);
+        backdrop-filter: blur(10px); pointer-events: auto; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24); }
+      .weknora-graph-zoom { position: absolute; right: 14px; bottom: 56px; z-index: 20;
+        display: flex; flex-direction: column; gap: 2px; padding: 3px; border-radius: 8px;
+        border: 1px solid var(--wk-border); background: color-mix(in srgb, var(--wk-surface) 92%, transparent);
+        backdrop-filter: blur(10px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24); }
+      .weknora-graph-bottom { position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 20;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
+      .weknora-graph-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px;
+        border-radius: 8px; border: 1px solid var(--wk-border);
+        background: color-mix(in srgb, var(--wk-surface) 92%, transparent); backdrop-filter: blur(10px);
+        font-size: 12px; pointer-events: auto; }
+      .weknora-graph-legend-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 0;
+        border-radius: 5px; background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12px; cursor: pointer;
+        transition: background-color 150ms ease-out, opacity 150ms ease-out; }
+      .weknora-graph-legend-btn:hover { background: var(--wk-hover); color: var(--wk-text); }
+      .weknora-graph-legend-btn.is-off { opacity: 0.35; text-decoration: line-through; }
+      .weknora-graph-stats { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--wk-border);
+        background: color-mix(in srgb, var(--wk-surface) 92%, transparent); backdrop-filter: blur(10px);
+        font-size: 12px; color: var(--wk-text-3); font-variant-numeric: tabular-nums; pointer-events: auto; }
+      .weknora-graph-inspector { width: 296px; flex: none; border-inline-start: 1px solid var(--wk-border); padding: 16px;
+        overflow-y: auto; display: flex; flex-direction: column; gap: 14px; background: var(--wk-sidebar); }
+      .weknora-graph-label { paint-order: stroke; stroke: var(--wk-bg, #161618); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+
+      /* Composer toggle & popover (preserved) */
       .weknora-toggle-group { position: relative; display: inline-flex; align-items: stretch; max-inline-size: 100%; }
       .weknora-toggle-group > .weknora-toggle { border-start-end-radius: 0; border-end-end-radius: 0; min-inline-size: 0; max-inline-size: min(320px, 52vw); }
       .weknora-toggle-label { flex: none; white-space: nowrap; }
@@ -586,7 +734,7 @@ window.__ModuleLoader__.load({
         border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-markdown-code-block);
         color: var(--dsw-alias-label-caption); }
       .weknora-toggle-kb.is-active { border-color: color-mix(in srgb, #16a34a 40%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #16a34a 14%, transparent); color: #16a34a; }
+        background: color-mix(in srgb, #16a34a 14%, transparent); color: #22c55e; }
       .weknora-toggle-kb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-toggle-kb-more { flex: none; opacity: 0.85; font-variant-numeric: tabular-nums; }
       .weknora-toggle-caret { min-inline-size: 26px; padding: 2px 6px; border-inline-start: 0; flex: none;
@@ -595,79 +743,57 @@ window.__ModuleLoader__.load({
       .weknora-toggle-caret svg { flex: none; transition: transform 160ms ease; }
       .weknora-toggle-caret[aria-expanded="true"] svg { transform: rotate(180deg); }
       .weknora-toggle-caret.is-active { border-color: color-mix(in srgb, #22c55e 55%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #22c55e 14%, transparent); color: #16a34a; }
+        background: color-mix(in srgb, #22c55e 14%, transparent); color: #22c55e; }
       .weknora-toggle-caret:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent); }
       .weknora-toggle-caret.is-active:hover:not(:disabled) { background: color-mix(in srgb, #22c55e 22%, transparent); }
-      .weknora-toggle-meta { flex: none; font-size: 11px; color: #16a34a; font-weight: 500; white-space: nowrap; }
+      .weknora-toggle-meta { flex: none; font-size: 11px; color: #22c55e; font-weight: 500; white-space: nowrap; }
       .weknora-toggle-error { color: var(--dsw-alias-state-error-primary); }
       .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60;
         width: 340px; max-inline-size: calc(100vw - 24px); max-block-size: min(400px, calc(100dvh - 64px));
-        padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; box-sizing: border-box;
+        padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; box-sizing: border-box;
         background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-layer, var(--dsw-alias-bg-base, var(--dsw-alias-markdown-code-block))));
         color: var(--dsw-alias-label-primary);
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.1);
         display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
       .weknora-popover.is-portal { position: fixed; z-index: 9999; margin: 0; }
-      .weknora-popover-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-        color: var(--dsw-alias-label-primary); }
+      .weknora-popover-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .weknora-popover-kb-sec { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; gap: 6px; }
       .weknora-popover-subhead { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .weknora-popover-submeta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dsw-alias-label-caption); }
-      .weknora-popover-clear { border: 0; background: transparent; padding: 0 2px; color: #16a34a; font: inherit;
-        font-size: 11.5px; cursor: pointer; }
+      .weknora-popover-clear { border: 0; background: transparent; padding: 0 2px; color: #22c55e; font: inherit; font-size: 11.5px; cursor: pointer; }
       .weknora-popover-clear:hover:not(:disabled) { text-decoration: underline; }
       .weknora-popover-clear:disabled { opacity: 0.5; cursor: default; }
-      .weknora-popover-chips { flex: none; display: flex; flex-wrap: wrap; gap: 4px; max-block-size: 56px;
-        overflow-y: auto; overscroll-behavior: contain; padding: 1px 0; }
+      .weknora-popover-chips { flex: none; display: flex; flex-wrap: wrap; gap: 4px; max-block-size: 56px; overflow-y: auto; overscroll-behavior: contain; padding: 1px 0; }
       .weknora-popover-chip { display: inline-flex; align-items: center; gap: 4px; max-inline-size: 100%;
         padding: 2px 6px 2px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.3;
-        border: 1px solid color-mix(in srgb, #16a34a 42%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #16a34a 11%, transparent); color: #16a34a; }
+        border: 1px solid rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); color: #4ade80; }
       .weknora-popover-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 140px; }
-      .weknora-popover-chip-x { border: 0; background: transparent; color: inherit; padding: 0 2px; margin: 0;
-        font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.75; flex: none; }
+      .weknora-popover-chip-x { border: 0; background: transparent; color: inherit; padding: 0 2px; margin: 0; font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.75; flex: none; }
       .weknora-popover-chip-x:hover:not(:disabled) { opacity: 1; }
       .weknora-popover-search-wrap { flex: none; position: relative; display: flex; align-items: center; }
       .weknora-popover-search { inline-size: 100%; box-sizing: border-box; block-size: 28px; padding: 3px 26px 3px 9px;
-        border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px; font: inherit; font-size: 12.5px;
-        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary);
-        transition: border-color 140ms, box-shadow 140ms; }
-      .weknora-popover-search:focus-visible { outline: none; border-color: #22c55e;
-        box-shadow: 0 0 0 2px color-mix(in srgb, #22c55e 25%, transparent); }
-      .weknora-popover-search-clear { position: absolute; right: 4px; border: 0; background: transparent;
-        color: var(--dsw-alias-label-caption); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
-      .weknora-popover-search-clear:hover { color: var(--dsw-alias-label-primary); }
+        border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; font: inherit; font-size: 12.5px;
+        background: var(--dsw-alias-markdown-code-block); color: var(--dsw-alias-label-primary); }
+      .weknora-popover-search:focus-visible { outline: none; border-color: #22c55e; }
+      .weknora-popover-search-clear { position: absolute; right: 4px; border: 0; background: transparent; color: var(--dsw-alias-label-caption); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
       .weknora-popover-list { flex: 1 1 auto; min-block-size: 64px; overflow-y: auto; overscroll-behavior: contain;
-        display: flex; flex-direction: column; gap: 2px; padding: 5px 2px 5px 0;
-        border-block: 1px solid var(--dsw-alias-border-l1); }
+        display: flex; flex-direction: column; gap: 2px; padding: 5px 2px 5px 0; border-block: 1px solid var(--dsw-alias-border-l1); }
       .weknora-popover-item { flex: none; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;
-        padding: 5px 8px; border-radius: 7px; color: var(--dsw-alias-label-primary);
-        transition: background-color 120ms, border-color 120ms; }
-      .weknora-popover-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
-      .weknora-popover-item.is-selected { background: color-mix(in srgb, #16a34a 10%, transparent); }
-      .weknora-popover-item.is-selected:hover { background: color-mix(in srgb, #16a34a 15%, transparent); }
-      .weknora-popover-item.is-default-row { border-bottom: 1px dashed var(--dsw-alias-border-l1); border-radius: 7px 7px 0 0; margin-bottom: 2px; padding-bottom: 6px; }
-      .weknora-popover-item input[type="checkbox"] { accent-color: #16a34a; margin: 0; flex: none; cursor: pointer; }
+        padding: 5px 8px; border-radius: 6px; color: var(--dsw-alias-label-primary); transition: background-color 150ms ease-out; }
+      .weknora-popover-item:hover { background: var(--wk-hover); }
+      .weknora-popover-item.is-selected { background: var(--wk-accent-bg); }
+      .weknora-popover-item.is-default-row { border-bottom: 1px dashed var(--dsw-alias-border-l1); border-radius: 6px 6px 0 0; margin-bottom: 2px; padding-bottom: 6px; }
+      .weknora-popover-item input[type="checkbox"] { accent-color: #22c55e; margin: 0; flex: none; cursor: pointer; }
       .weknora-popover-item-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .weknora-popover-item-count { flex: none; font-size: 11px; color: var(--dsw-alias-label-caption);
         padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-markdown-code-block); font-variant-numeric: tabular-nums; }
       .weknora-popover-foot { flex: none; display: grid; gap: 8px; }
       .weknora-popover-foot .weknora-field { gap: 4px; }
-      .weknora-popover-foot .weknora-input { min-block-size: 30px; padding: 4px 8px; font-size: 12.5px; }
+      .weknora-popover-foot .weknora-input { block-size: 30px; padding: 0 8px; font-size: 12.5px; }
       .weknora-popover-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .weknora-popover-seg .weknora-button:hover:not(:disabled):not(.is-active) {
-        background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }
-      .weknora-popover-seg .weknora-button.is-active { border-color: color-mix(in srgb, #16a34a 55%, var(--dsw-alias-border-l1));
-        background: color-mix(in srgb, #16a34a 12%, transparent); color: #16a34a; font-weight: 500; }
+      .weknora-popover-seg .weknora-button.is-active { border-color: rgba(34, 197, 94, 0.45); background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
       .weknora-inline-save { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-markdown-code-block); }
-      .weknora-wb-batchbar { margin: 0 20px 10px; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-        border: 1px solid color-mix(in srgb, #22c55e 45%, var(--dsw-alias-border-l1));
-        border-radius: var(--dsw-radius-lg); background: color-mix(in srgb, #22c55e 10%, transparent); flex: none; }
-      .weknora-wb-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 20px;
-        border-top: 1px solid var(--dsw-alias-border-l1); flex: none; }
-      .weknora-wb-tagrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px;
-        border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); }
+        border-radius: 10px; background: var(--dsw-alias-markdown-code-block); }
       .weknora-ref-link { cursor: pointer; }
       .weknora-ref-link:hover { border-color: #22c55e; color: #22c55e; }
     `;
@@ -1895,15 +2021,22 @@ window.__ModuleLoader__.load({
     }
 
     function SettingsSection({ t }) {
+      const [activeTab, setActiveTab] = useState('conn'); // 'conn' | 'kb' | 'workbench' | 'advanced'
       const [loading, setLoading] = useState(true);
       const [saving, setSaving] = useState(false);
       const [testing, setTesting] = useState(false);
       const [baseUrl, setBaseUrl] = useState('');
       const [apiKeyInput, setApiKeyInput] = useState('');
+      const [showApiKey, setShowApiKey] = useState(false);
+      const [keyMenuOpen, setKeyMenuOpen] = useState(false);
       const [apiKeyMeta, setApiKeyMeta] = useState({ configured: false, masked: '', directKeySet: false, authSource: 'none' });
       const [apiKeyEnv, setApiKeyEnv] = useState('WEKNORA_API_KEY');
       const [tenantId, setTenantId] = useState('');
       const [kbIdsText, setKbIdsText] = useState('');
+      const [availableKbs, setAvailableKbs] = useState([]);
+      const [availableAgents, setAvailableAgents] = useState([]);
+      const [kbPickerOpen, setKbPickerOpen] = useState(false);
+      const [kbSearch, setKbSearch] = useState('');
       const [storageOriginsText, setStorageOriginsText] = useState('');
       const [defaultSearchCount, setDefaultSearchCount] = useState(6);
       const [defaultChatMode, setDefaultChatMode] = useState('knowledge');
@@ -1917,8 +2050,14 @@ window.__ModuleLoader__.load({
       const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
       const [statusMsg, setStatusMsg] = useState(null);
       const [testResult, setTestResult] = useState(null);
+      const [savedSnapshot, setSavedSnapshot] = useState(null);
+      const keyMenuRef = useRef(null);
+      const kbPickerRef = useRef(null);
+      useDismiss(keyMenuRef, keyMenuOpen, () => setKeyMenuOpen(false));
+      useDismiss(kbPickerRef, kbPickerOpen, () => setKbPickerOpen(false));
 
       function applyLoaded(s) {
+        setSavedSnapshot(s);
         setBaseUrl(s.baseUrl || '');
         setApiKeyMeta({
           configured: Boolean(s.apiKeyConfigured),
@@ -1950,8 +2089,21 @@ window.__ModuleLoader__.load({
           .then(res => res.json())
           .then(data => {
             if (!alive) return;
-            if (data?.ok && data.settings) applyLoaded(data.settings);
-            else setStatusMsg({ ok: false, text: data?.error || t('failed') });
+            if (data?.ok && data.settings) {
+              applyLoaded(data.settings);
+              if (data.settings.baseUrl && data.settings.apiKeyConfigured) {
+                fetch('api/weknora-visual/mode?meta=1', { credentials: 'same-origin' })
+                  .then(r => r.json())
+                  .then(meta => {
+                    if (!alive || !meta?.ok) return;
+                    if (Array.isArray(meta.knowledgeBases)) setAvailableKbs(meta.knowledgeBases);
+                    if (Array.isArray(meta.agents)) setAvailableAgents(meta.agents);
+                  })
+                  .catch(() => {});
+              }
+            } else {
+              setStatusMsg({ ok: false, text: data?.error || t('failed') });
+            }
           })
           .catch(err => {
             if (alive) setStatusMsg({ ok: false, text: err?.message || t('failed') });
@@ -1960,7 +2112,14 @@ window.__ModuleLoader__.load({
         return () => { alive = false; };
       }, []);
 
-      const selectedKbSet = useMemo(() => new Set(kbIdsText.split(',').map(s => s.trim()).filter(Boolean)), [kbIdsText]);
+      const selectedKbIds = useMemo(() => kbIdsText.split(',').map(s => s.trim()).filter(Boolean), [kbIdsText]);
+      const selectedKbSet = useMemo(() => new Set(selectedKbIds), [selectedKbIds]);
+      const kbById = useMemo(() => new Map(availableKbs.map(kb => [kb.id, kb])), [availableKbs]);
+      const filteredPickerKbs = useMemo(() => {
+        const q = kbSearch.trim().toLowerCase();
+        if (!q) return availableKbs;
+        return availableKbs.filter(kb => (kb.name || '').toLowerCase().includes(q) || (kb.id || '').toLowerCase().includes(q));
+      }, [availableKbs, kbSearch]);
 
       function toggleKb(id) {
         const next = new Set(selectedKbSet);
@@ -2004,6 +2163,7 @@ window.__ModuleLoader__.load({
           } else {
             applyLoaded(data.settings);
             setApiKeyInput('');
+            setShowApiKey(false);
             setStatusMsg({ ok: true, text: t('saveOk') });
           }
         } catch (err) {
@@ -2030,6 +2190,10 @@ window.__ModuleLoader__.load({
           });
           const data = await res.json();
           setTestResult(data);
+          if (data?.ok) {
+            if (Array.isArray(data.knowledgeBases)) setAvailableKbs(data.knowledgeBases);
+            if (Array.isArray(data.agents)) setAvailableAgents(data.agents);
+          }
         } catch (err) {
           setTestResult({ ok: false, error: err?.message || t('failed') });
         } finally {
@@ -2048,211 +2212,251 @@ window.__ModuleLoader__.load({
           h('span', { className: 'weknora-switch-track', 'aria-hidden': true }));
       }
 
+      const isConfigured = Boolean(apiKeyMeta.configured && baseUrl.trim());
+
       return h('div', { className: 'weknora-settings' },
-        h('header', { className: 'weknora-set-hero' },
-          h('div', { className: 'weknora-field', style: { gap: '4px' } },
-            h('div', { className: 'weknora-row' },
-              h('h2', { className: 'weknora-set-hero-title' }, h(PanelIcon), t('settingsNav')),
-              h('span', { className: `weknora-badge ${apiKeyMeta.configured && baseUrl.trim() ? 'weknora-badge-ok' : 'weknora-badge-err'}` },
-                apiKeyMeta.configured && baseUrl.trim() ? t('fieldApiKeySaved') : t('fieldApiKeyMissing')),
-            ),
-            h('span', { className: 'weknora-caption' }, t('settingsDesc')),
-          ),
-          h('div', { className: 'weknora-row' },
-            h('button', { type: 'button', className: 'weknora-button', disabled: testing, onClick: handleTest },
-              testing ? t('btnTesting') : t('btnTest')),
-            h('button', { type: 'button', className: 'weknora-button weknora-btn-primary', disabled: saving, onClick: () => handleSave(false) },
-              saving ? t('btnSaving') : t('btnSave')),
-          ),
+        h('header', { className: 'weknora-set-header' },
+          h('h2', { className: 'weknora-set-title' }, h(PanelIcon), t('settingsNav')),
+          h('span', { className: `weknora-set-status-pill${isConfigured ? ' is-ok' : ''}` },
+            h('span', { className: `weknora-wb-dot ${isConfigured ? 'is-ok' : 'is-err'}` }),
+            isConfigured ? t('fieldApiKeySaved') : t('fieldApiKeyMissing')),
         ),
-        statusMsg && h('div', { className: `weknora-set-banner ${statusMsg.ok ? 'is-ok' : 'is-err'}`, role: 'status' },
-          h('span', null, statusMsg.text)),
 
-        h('section', { className: 'weknora-set-card' },
-          h('div', { className: 'weknora-set-card-head' },
-            h('h3', { className: 'weknora-set-card-title' }, t('setSecConn')),
-            h('span', { className: 'weknora-caption' }, t('setSecConnDesc')),
-          ),
-          h('div', { className: 'weknora-field' },
-            h('label', null, t('fieldBaseUrl')),
-            h('input', {
-              className: 'weknora-input', type: 'url', value: baseUrl,
-              placeholder: 'https://weknora.example.com/api/v1',
-              onChange: e => setBaseUrl(e.target.value),
-            }),
-            h('span', { className: 'weknora-caption' }, t('fieldBaseUrlHint')),
-          ),
-          h('div', { className: 'weknora-field' },
-            h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
-              h('div', { className: 'weknora-row' },
+        h('nav', { className: 'weknora-set-tabs', role: 'tablist' },
+          [
+            ['conn', t('setTabConn')],
+            ['kb', t('setTabKb')],
+            ['workbench', t('setTabWorkbench')],
+            ['advanced', t('setTabAdvanced')],
+          ].map(([key, label]) => h('button', {
+            key, type: 'button', role: 'tab', 'aria-selected': activeTab === key,
+            className: `weknora-set-tab${activeTab === key ? ' is-active' : ''}`,
+            onClick: () => setActiveTab(key),
+          }, label)),
+        ),
+
+        h('div', { className: 'weknora-set-body' },
+          activeTab === 'conn' && h('section', { className: 'weknora-set-section' },
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldBaseUrl')),
+              h('input', {
+                className: 'weknora-input', type: 'url', value: baseUrl,
+                placeholder: 'https://weknora.example.com/api/v1',
+                onChange: e => setBaseUrl(e.target.value),
+              }),
+              h('span', { className: 'weknora-caption' }, t('fieldBaseUrlHint')),
+            ),
+            h('div', { className: 'weknora-field' },
+              h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
                 h('label', null, t('fieldApiKey')),
-                h('span', { className: `weknora-badge ${apiKeyMeta.configured ? 'weknora-badge-ok' : 'weknora-badge-err'}` },
-                  apiKeyMeta.configured ? `${t('fieldApiKeySaved')} (${apiKeyMeta.masked})` : t('fieldApiKeyMissing')),
-              ),
-              apiKeyMeta.directKeySet && h('button', {
-                type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger', disabled: saving,
-                onClick: () => handleSave(true),
-              }, t('fieldClearKey')),
-            ),
-            h('input', {
-              className: 'weknora-input', type: 'password', autoComplete: 'off',
-              value: apiKeyInput, placeholder: t('fieldApiKeyPlaceholder'),
-              onChange: e => setApiKeyInput(e.target.value),
-            }),
-          ),
-          h('div', { className: 'weknora-grid-2' },
-            h('div', { className: 'weknora-field' },
-              h('label', null, t('fieldApiKeyEnv')),
-              h('input', {
-                className: 'weknora-input', type: 'text', value: apiKeyEnv,
-                onChange: e => setApiKeyEnv(e.target.value),
-              }),
-              h('span', { className: 'weknora-caption' }, t('fieldApiKeyEnvHint')),
-            ),
-            h('div', { className: 'weknora-field' },
-              h('label', null, t('fieldTenantId')),
-              h('input', {
-                className: 'weknora-input', type: 'text', value: tenantId,
-                placeholder: t('fieldTenantIdPlaceholder'),
-                onChange: e => setTenantId(e.target.value),
-              }),
-            ),
-          ),
-          testResult && !testResult.ok && h('div', { className: 'weknora-set-banner is-err', role: 'alert' },
-            h('span', null, testResult.error || t('failed'))),
-          testResult?.ok && h('div', { className: 'weknora-set-banner is-ok' },
-            h('strong', null, `${t('testOk')} · ${testResult.latencyMs ?? 0} ms · ${testResult.knowledgeBases?.length ?? 0} ${t('statusKbs')}`),
-            testResult.capabilities && h('div', { className: 'weknora-row' },
-              testResult.capabilities.version && h('span', { className: 'weknora-badge' }, `v${testResult.capabilities.version}`),
-              testResult.capabilities.vlm && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'VLM'),
-              testResult.capabilities.agent && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'Agent'),
-              testResult.capabilities.webSearch && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'WebSearch'),
-              testResult.capabilities.faq && h('span', { className: 'weknora-badge weknora-badge-ok' }, 'FAQ'),
-            )),
-        ),
-
-        h('section', { className: 'weknora-set-card' },
-          h('div', { className: 'weknora-set-card-head' },
-            h('h3', { className: 'weknora-set-card-title' }, t('setSecScope')),
-            h('span', { className: 'weknora-caption' }, t('setSecScopeDesc')),
-          ),
-          h('div', { className: 'weknora-field' },
-            h('label', null, t('fieldKbs')),
-            h('input', {
-              className: 'weknora-input', type: 'text', value: kbIdsText,
-              placeholder: 'kb-id-1, kb-id-2',
-              onChange: e => setKbIdsText(e.target.value),
-            }),
-            h('span', { className: 'weknora-caption' }, t('fieldKbsHint')),
-          ),
-          testResult?.ok && Array.isArray(testResult.knowledgeBases) && testResult.knowledgeBases.length > 0 && h('div', { className: 'weknora-kb-picker' },
-            h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
-              h('span', { className: 'weknora-caption' }, `${testResult.knowledgeBases.length} ${t('statusKbs')}`),
-              selectedKbSet.size > 0 && h('button', {
-                type: 'button', className: 'weknora-button weknora-button-sm',
-                onClick: () => setKbIdsText(''),
-              }, t('kbSelectAll')),
-            ),
-            h('div', { className: 'weknora-kb-grid' },
-              testResult.knowledgeBases.map(kb => {
-                const checked = selectedKbSet.has(kb.id);
-                return h('label', { key: kb.id, className: `weknora-kb-option${checked ? ' is-selected' : ''}` },
-                  h('input', { type: 'checkbox', checked, onChange: () => toggleKb(kb.id) }),
-                  h('span', { className: 'weknora-kb-option-meta' },
-                    h('strong', { title: kb.name }, kb.name),
-                    h('code', { title: kb.id }, kb.id),
-                  ));
-              })),
-          ),
-          h('div', { className: 'weknora-grid-2' },
-            h('div', { className: 'weknora-field' },
-              h('label', null, t('fieldChatMode')),
-              h('select', {
-                className: 'weknora-input',
-                value: defaultChatMode,
-                onChange: e => setDefaultChatMode(e.target.value === 'agent' ? 'agent' : 'knowledge'),
-              },
-              h('option', { value: 'knowledge' }, t('fieldChatModeRag')),
-              h('option', { value: 'agent' }, t('fieldChatModeAgent'))),
-            ),
-            h('div', { className: 'weknora-field' },
-              h('label', null, t('fieldDefaultAgent')),
-              Array.isArray(testResult?.agents) && testResult.agents.length > 0
-                ? h('select', {
-                  className: 'weknora-input',
-                  value: defaultAgentId,
-                  onChange: e => setDefaultAgentId(e.target.value),
-                },
-                h('option', { value: '' }, '—'),
-                ...testResult.agents.map(agent => h('option', { key: agent.id, value: agent.id }, `${agent.name} (${agent.id})`)))
-                : h('input', {
-                  className: 'weknora-input', type: 'text', value: defaultAgentId,
-                  placeholder: 'builtin-quick-answer',
-                  onChange: e => setDefaultAgentId(e.target.value),
-                }),
-              h('span', { className: 'weknora-caption' }, t('fieldDefaultAgentHint')),
-            ),
-          ),
-          h('div', { className: 'weknora-set-switches' },
-            h('label', { className: 'weknora-set-switch-row' },
-              h('span', { className: 'weknora-set-switch-meta' },
-                h('span', { className: 'weknora-set-switch-title' }, t('fieldWebSearch')),
-                h('span', { className: 'weknora-caption' }, t('setWebSearchHint')),
-              ),
-              h(SwitchControl, { checked: webSearchEnabled, onChange: setWebSearchEnabled }),
-            ),
-            h('label', { className: 'weknora-set-switch-row' },
-              h('span', { className: 'weknora-set-switch-meta' },
-                h('span', { className: 'weknora-set-switch-title' }, t('fieldAllowWrite')),
-                h('span', { className: 'weknora-caption' }, t('fieldAllowWriteHint')),
-              ),
-              h(SwitchControl, { checked: allowWrite, onChange: setAllowWrite }),
-            ),
-          ),
-        ),
-
-        h('section', { className: 'weknora-set-card' },
-          h('div', { className: 'weknora-set-card-head' },
-            h('h3', { className: 'weknora-set-card-title' }, t('setSecWorkbench')),
-            h('span', { className: 'weknora-caption' }, t('setSecWorkbenchDesc')),
-          ),
-          h('div', { className: 'weknora-kb-grid' },
-            [
-              ['createKb', 'wbActCreateKb'],
-              ['addDoc', 'wbActAddDoc'],
-              ['manageTags', 'wbActManageTags'],
-              ['download', 'wbActDownload'],
-              ['delete', 'wbActDelete'],
-            ].map(([key, labelKey]) => {
-              const checked = Boolean(workbenchActions[key]);
-              return h('label', { key, className: `weknora-kb-option${checked ? ' is-selected' : ''}` },
-                h('input', {
-                  type: 'checkbox',
-                  checked,
-                  onChange: e => setWorkbenchActions(prev => ({ ...prev, [key]: e.target.checked })),
-                }),
-                h('span', { className: 'weknora-kb-option-meta' },
-                  h('strong', null, t(labelKey)),
+                h('div', { className: 'weknora-row', style: { gap: '6px' } },
+                  h('span', { className: `weknora-badge ${apiKeyMeta.configured ? 'weknora-badge-ok' : ''}` },
+                    h('span', { className: `weknora-wb-dot ${apiKeyMeta.configured ? 'is-ok' : ''}` }),
+                    apiKeyMeta.configured ? t('fieldApiKeySaved') : t('fieldApiKeyMissing')),
+                  apiKeyMeta.directKeySet && h('div', { className: 'weknora-menu-anchor', ref: keyMenuRef },
+                    h('button', {
+                      type: 'button',
+                      className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                      title: t('wbMoreActions'),
+                      onClick: () => setKeyMenuOpen(v => !v),
+                    }, h(WkIcon, { name: 'more', size: 14 })),
+                    keyMenuOpen && h('div', { className: 'weknora-dropdown is-right', style: { minInlineSize: '150px' }, role: 'menu' },
+                      h('button', {
+                        type: 'button', role: 'menuitem', className: 'weknora-dropdown-item is-danger', disabled: saving,
+                        onClick: () => { setKeyMenuOpen(false); handleSave(true); },
+                      }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(WkIcon, { name: 'trash', size: 13 }), t('fieldClearKey'))),
+                    ),
+                  ),
                 ),
-              );
-            }),
+              ),
+              h('div', { className: 'weknora-input-wrap' },
+                h('input', {
+                  className: 'weknora-input',
+                  type: showApiKey ? 'text' : 'password',
+                  autoComplete: 'off',
+                  value: apiKeyInput,
+                  placeholder: apiKeyMeta.configured ? `•••••••••••••••• (${apiKeyMeta.masked || t('fieldApiKeySaved')})` : t('fieldApiKeyPlaceholder'),
+                  onChange: e => setApiKeyInput(e.target.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'weknora-input-action',
+                  title: showApiKey ? t('setHideKey') : t('setShowKey'),
+                  onClick: () => setShowApiKey(v => !v),
+                }, h(WkIcon, { name: showApiKey ? 'eye-off' : 'eye', size: 14 })),
+              ),
+            ),
+            h('details', { className: 'weknora-set-details' },
+              h('summary', null, t('setFallbackGroup')),
+              h('div', { className: 'weknora-set-details-body' },
+                h('div', { className: 'weknora-grid-2' },
+                  h('div', { className: 'weknora-field' },
+                    h('label', null, t('fieldApiKeyEnv')),
+                    h('input', {
+                      className: 'weknora-input', type: 'text', value: apiKeyEnv,
+                      onChange: e => setApiKeyEnv(e.target.value),
+                    }),
+                    h('span', { className: 'weknora-caption' }, t('fieldApiKeyEnvHint')),
+                  ),
+                  h('div', { className: 'weknora-field' },
+                    h('label', null, t('fieldTenantId')),
+                    h('input', {
+                      className: 'weknora-input', type: 'text', value: tenantId,
+                      placeholder: t('fieldTenantIdPlaceholder'),
+                      onChange: e => setTenantId(e.target.value),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+            h('div', { className: 'weknora-row', style: { justifyContent: 'space-between', paddingTop: '2px' } },
+              h('button', { type: 'button', className: 'weknora-button', disabled: testing, onClick: handleTest },
+                testing ? t('btnTesting') : t('setBtnTestSimple')),
+              testResult && (testResult.ok
+                ? h('span', { className: 'weknora-ok', style: { fontSize: '12.5px' } },
+                  `${t('testOk')} · ${testResult.latencyMs ?? 0} ms · ${testResult.knowledgeBases?.length ?? 0} ${t('statusKbs')}`)
+                : h('span', { className: 'weknora-error', role: 'alert' }, testResult.error || t('failed'))),
+            ),
           ),
-          h('div', { className: 'weknora-field' },
-            h('label', null, t('wbNoticeField')),
-            h('input', {
-              className: 'weknora-input',
-              type: 'text',
-              maxLength: 300,
-              value: workbenchNotice,
-              placeholder: t('wbNoticePlaceholder'),
-              onChange: e => setWorkbenchNotice(e.target.value),
-            }),
-          ),
-        ),
 
-        h('details', { className: 'weknora-set-details' },
-          h('summary', null, t('fieldAdvanced')),
-          h('div', { className: 'weknora-set-details-body' },
+          activeTab === 'kb' && h('section', { className: 'weknora-set-section' },
+            h('div', { className: 'weknora-field' },
+              h('label', null, t('fieldKbs')),
+              availableKbs.length > 0
+                ? h('div', { className: 'weknora-menu-anchor', style: { display: 'block', width: '100%' }, ref: kbPickerRef },
+                  h('button', {
+                    type: 'button',
+                    className: 'weknora-set-kb-trigger',
+                    'aria-expanded': kbPickerOpen,
+                    onClick: () => setKbPickerOpen(v => !v),
+                  },
+                  selectedKbIds.length === 0
+                    ? h('span', { className: 'weknora-caption' }, t('setKbAllSelected'))
+                    : h('div', { className: 'weknora-row', style: { gap: '4px', flex: 1 } },
+                      selectedKbIds.map(id => {
+                        const name = kbById.get(id)?.name || id;
+                        return h('span', { key: id, className: 'weknora-popover-chip', title: id },
+                          h('span', { className: 'weknora-popover-chip-text' }, name),
+                          h('span', {
+                            role: 'button', tabIndex: 0, className: 'weknora-popover-chip-x',
+                            onClick: e => { e.stopPropagation(); toggleKb(id); },
+                          }, '×'),
+                        );
+                      })),
+                  h(WkIcon, { name: 'chevron-down', size: 14, style: { opacity: 0.65 } })),
+                  kbPickerOpen && h('div', { className: 'weknora-dropdown', style: { width: '100%', maxInlineSize: '100%' } },
+                    h('div', { className: 'weknora-input-icon-left', style: { marginBottom: '2px' } },
+                      h(WkIcon, { name: 'search', size: 13 }),
+                      h('input', {
+                        type: 'search', className: 'weknora-wb-search-input',
+                        value: kbSearch, placeholder: t('setKbSearchPlaceholder'),
+                        onChange: e => setKbSearch(e.target.value),
+                      }),
+                    ),
+                    h('div', { className: 'weknora-dropdown-list' },
+                      selectedKbIds.length > 0 && h('button', {
+                        type: 'button', className: 'weknora-dropdown-item',
+                        onClick: () => setKbIdsText(''),
+                      }, h('span', { style: { color: '#22c55e' } }, t('kbSelectAll'))),
+                      filteredPickerKbs.map(kb => {
+                        const checked = selectedKbSet.has(kb.id);
+                        return h('button', {
+                          key: kb.id, type: 'button',
+                          className: `weknora-dropdown-item${checked ? ' is-active' : ''}`,
+                          onClick: () => toggleKb(kb.id),
+                        },
+                        h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 } }, kb.name || kb.id),
+                        checked && h(WkIcon, { name: 'check', size: 14 }));
+                      }),
+                    ),
+                  ),
+                )
+                : h('input', {
+                  className: 'weknora-input', type: 'text', value: kbIdsText,
+                  placeholder: 'kb-id-1, kb-id-2',
+                  onChange: e => setKbIdsText(e.target.value),
+                }),
+              h('span', { className: 'weknora-caption' }, t('fieldKbsHint')),
+            ),
+            h('div', { className: 'weknora-grid-2' },
+              h('div', { className: 'weknora-field' },
+                h('label', null, t('fieldChatMode')),
+                h('select', {
+                  className: 'weknora-input',
+                  value: defaultChatMode,
+                  onChange: e => setDefaultChatMode(e.target.value === 'agent' ? 'agent' : 'knowledge'),
+                },
+                h('option', { value: 'knowledge' }, t('fieldChatModeRag')),
+                h('option', { value: 'agent' }, t('fieldChatModeAgent'))),
+              ),
+              h('div', { className: 'weknora-field' },
+                h('label', null, t('fieldDefaultAgent')),
+                availableAgents.length > 0
+                  ? h('select', {
+                    className: 'weknora-input',
+                    value: defaultAgentId,
+                    onChange: e => setDefaultAgentId(e.target.value),
+                  },
+                  h('option', { value: '' }, '—'),
+                  ...availableAgents.map(agent => h('option', { key: agent.id, value: agent.id }, agent.name || agent.id)))
+                  : h('input', {
+                    className: 'weknora-input', type: 'text', value: defaultAgentId,
+                    placeholder: 'builtin-quick-answer',
+                    onChange: e => setDefaultAgentId(e.target.value),
+                  }),
+                h('span', { className: 'weknora-caption' }, t('fieldDefaultAgentHint')),
+              ),
+            ),
+            h('div', { className: 'weknora-set-switches', style: { borderTop: '1px solid var(--wk-border)', paddingTop: '4px' } },
+              h('label', { className: 'weknora-set-switch-row' },
+                h('span', { className: 'weknora-set-switch-meta' },
+                  h('span', { className: 'weknora-set-switch-title' }, t('fieldWebSearch')),
+                  h('span', { className: 'weknora-caption' }, t('setWebSearchHint')),
+                ),
+                h(SwitchControl, { checked: webSearchEnabled, onChange: setWebSearchEnabled }),
+              ),
+              h('label', { className: 'weknora-set-switch-row' },
+                h('span', { className: 'weknora-set-switch-meta' },
+                  h('span', { className: 'weknora-set-switch-title' }, t('setAllowWriteSimple')),
+                  h('span', { className: 'weknora-caption' }, t('fieldAllowWriteHint')),
+                ),
+                h(SwitchControl, { checked: allowWrite, onChange: setAllowWrite }),
+              ),
+            ),
+          ),
+
+          activeTab === 'workbench' && h('section', { className: 'weknora-set-section' },
+            h('div', { className: 'weknora-set-switches' },
+              [
+                ['createKb', 'wbActCreateKb'],
+                ['addDoc', 'wbActAddDoc'],
+                ['manageTags', 'wbActManageTags'],
+                ['download', 'wbActDownload'],
+                ['delete', 'wbActDelete'],
+              ].map(([key, labelKey]) => h('label', { key, className: 'weknora-set-switch-row' },
+                h('span', { className: 'weknora-set-switch-meta' },
+                  h('span', { className: 'weknora-set-switch-title' }, t(labelKey)),
+                ),
+                h(SwitchControl, {
+                  checked: Boolean(workbenchActions[key]),
+                  onChange: val => setWorkbenchActions(prev => ({ ...prev, [key]: val })),
+                }),
+              )),
+            ),
+            h('div', { className: 'weknora-field', style: { paddingTop: '6px', borderTop: '1px solid var(--wk-border)' } },
+              h('label', null, t('wbNoticeField')),
+              h('input', {
+                className: 'weknora-input',
+                type: 'text',
+                maxLength: 300,
+                value: workbenchNotice,
+                placeholder: t('wbNoticePlaceholder'),
+                onChange: e => setWorkbenchNotice(e.target.value),
+              }),
+            ),
+          ),
+
+          activeTab === 'advanced' && h('section', { className: 'weknora-set-section' },
             h('div', { className: 'weknora-grid-2' },
               h('div', { className: 'weknora-field' },
                 h('label', null, t('fieldSearchCount')),
@@ -2279,11 +2483,13 @@ window.__ModuleLoader__.load({
         ),
 
         h('footer', { className: 'weknora-set-footer' },
-          h('span', { className: statusMsg ? (statusMsg.ok ? 'weknora-ok' : 'weknora-error') : 'weknora-caption', role: 'status' },
+          h('span', { className: statusMsg ? (statusMsg.ok ? 'weknora-ok' : 'weknora-error') : 'weknora-caption', style: { fontSize: '12.5px' }, role: 'status' },
             statusMsg ? statusMsg.text : ''),
           h('div', { className: 'weknora-row' },
-            h('button', { type: 'button', className: 'weknora-button', disabled: testing, onClick: handleTest },
-              testing ? t('btnTesting') : t('btnTest')),
+            savedSnapshot && h('button', {
+              type: 'button', className: 'weknora-button', disabled: saving,
+              onClick: () => { applyLoaded(savedSnapshot); setApiKeyInput(''); setStatusMsg(null); },
+            }, t('setResetChanges')),
             h('button', { type: 'button', className: 'weknora-button weknora-btn-primary', disabled: saving, onClick: () => handleSave(false) },
               saving ? t('btnSaving') : t('btnSave')),
           ),
@@ -2298,6 +2504,54 @@ window.__ModuleLoader__.load({
       }, h('path', { d: 'M12 6C9.4 4 6.8 4 3 5v13c3.8-1 6.4-1 9 1 2.6-2 5.2-2 9-1V5c-3.8-1-6.4-1-9 1Zm0 0v13' }));
     }
 
+    function WkIcon({ name, size = 15, style }) {
+      const p = {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+        style: { flex: 'none', ...style },
+      };
+      switch (name) {
+        case 'chevron-down': return h('svg', p, h('path', { d: 'M6 9l6 6 6-6' }));
+        case 'chevron-right': return h('svg', p, h('path', { d: 'M9 6l6 6-6 6' }));
+        case 'search': return h('svg', p, h('circle', { cx: 11, cy: 11, r: 7 }), h('path', { d: 'M20 20l-3.5-3.5' }));
+        case 'plus': return h('svg', p, h('path', { d: 'M12 5v14M5 12h14' }));
+        case 'refresh': return h('svg', p, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36L21 8' }), h('path', { d: 'M21 3v5h-5' }));
+        case 'sidebar': return h('svg', p, h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }), h('path', { d: 'M9 4v16' }));
+        case 'maximize': return h('svg', p, h('path', { d: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' }));
+        case 'minimize': return h('svg', p, h('path', { d: 'M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7' }));
+        case 'download': return h('svg', p, h('path', { d: 'M12 3v12m0 0l-4-4m4 4l4-4M4 19h16' }));
+        case 'more': return h('svg', p, h('circle', { cx: 5, cy: 12, r: 1.5, fill: 'currentColor' }), h('circle', { cx: 12, cy: 12, r: 1.5, fill: 'currentColor' }), h('circle', { cx: 19, cy: 12, r: 1.5, fill: 'currentColor' }));
+        case 'filter': return h('svg', p, h('path', { d: 'M4 6h16M7 12h10M10 18h4' }));
+        case 'copy': return h('svg', p, h('rect', { x: 9, y: 9, width: 11, height: 11, rx: 2 }), h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }));
+        case 'trash': return h('svg', p, h('path', { d: 'M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }));
+        case 'tag': return h('svg', p, h('path', { d: 'M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z' }), h('circle', { cx: 7, cy: 7, r: 1.2, fill: 'currentColor' }));
+        case 'check': return h('svg', p, h('path', { d: 'M5 13l4 4L19 7' }));
+        case 'eye': return h('svg', p, h('path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }), h('circle', { cx: 12, cy: 12, r: 3 }));
+        case 'eye-off': return h('svg', p, h('path', { d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22' }));
+        case 'arrow-left': return h('svg', p, h('path', { d: 'M15 18l-6-6 6-6' }));
+        case 'arrow-right': return h('svg', p, h('path', { d: 'M9 18l6-6-6-6' }));
+        case 'arrow-up-right': return h('svg', p, h('path', { d: 'M7 17L17 7M8 7h9v9' }));
+        case 'arrow-down-left': return h('svg', p, h('path', { d: 'M17 7L7 17M16 17H7V8' }));
+        case 'fit': return h('svg', p, h('circle', { cx: 12, cy: 12, r: 3 }), h('path', { d: 'M3 9V5a2 2 0 0 1 2-2h4M21 9V5a2 2 0 0 0-2-2h-4M3 15v4a2 2 0 0 0 2 2h4M21 15v4a2 2 0 0 1-2 2h-4' }));
+        case 'x': return h('svg', p, h('path', { d: 'M18 6L6 18M6 6l12 12' }));
+        default: return null;
+      }
+    }
+
+    function useDismiss(ref, open, onClose) {
+      useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+          document.removeEventListener('mousedown', onDown);
+          document.removeEventListener('keydown', onKey);
+        };
+      }, [open]);
+    }
+
     function formatFileSize(bytes) {
       if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
       if (bytes < 1024) return `${bytes} B`;
@@ -2309,43 +2563,116 @@ window.__ModuleLoader__.load({
       if (!value || typeof value !== 'string') return '';
       const d = new Date(value);
       if (Number.isNaN(d.getTime())) return value.slice(0, 16);
+      const now = new Date();
       const pad = n => String(n).padStart(2, '0');
-      return `${String(d.getFullYear()).slice(-2)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const startTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const diffDays = Math.round((startToday - startTarget) / 86400000);
+      if (diffDays === 0) return `今天 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      if (diffDays === 1) return '昨天';
+      if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     }
 
-    function fileBadgeInfo(doc) {
-      if (doc.type === 'faq') return { label: 'FAQ', cls: 'is-faq' };
-      if (doc.type === 'url') return { label: 'URL', cls: 'is-url' };
-      const raw = (doc.fileType || doc.fileName || doc.title || '').toLowerCase();
+    function translateWikiType(rawType, t) {
+      const k = (rawType || '').toLowerCase();
+      if (k === 'concept') return t('wikiConcept');
+      if (k === 'entity') return t('wikiEntity');
+      if (k === 'index') return t('wikiIndex');
+      if (k === 'summary') return t('wikiSummary');
+      return rawType || '';
+    }
+
+    function getDocExt(doc) {
+      if (!doc) return '';
+      if (doc.type === 'faq') return 'faq';
+      if (doc.type === 'url') return 'url';
+      const raw = (doc.fileName || doc.title || doc.fileType || '').toLowerCase();
       const extMatch = /\.([a-z0-9]{2,5})$/u.exec(raw);
-      const ext = extMatch ? extMatch[1] : (doc.fileType ? doc.fileType.toLowerCase() : '');
-      if (ext === 'pdf') return { label: 'PDF', cls: 'is-pdf' };
-      if (ext === 'doc' || ext === 'docx') return { label: ext.toUpperCase(), cls: 'is-doc' };
-      if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') return { label: ext.toUpperCase(), cls: 'is-xls' };
-      if (ext === 'md' || ext === 'markdown') return { label: 'MD', cls: '' };
-      if (ext === 'txt') return { label: 'TXT', cls: '' };
-      if (doc.type === 'manual') return { label: 'MD', cls: '' };
-      return { label: (ext || doc.type || 'DOC').slice(0, 4).toUpperCase(), cls: '' };
+      return extMatch ? extMatch[1] : (doc.fileType ? doc.fileType.toLowerCase() : (doc.type === 'manual' ? 'md' : ''));
     }
 
-    function renderWikiInline(text, onOpenSlug) {
+    function FileTypeIcon({ doc }) {
+      const ext = getDocExt(doc);
+      let color = '#94a3b8';
+      let bg = 'rgba(148, 163, 184, 0.12)';
+      let label = (ext || 'DOC').slice(0, 4).toUpperCase();
+      if (ext === 'pdf') { color = '#f87171'; bg = 'rgba(248, 113, 113, 0.12)'; label = 'PDF'; }
+      else if (ext === 'doc' || ext === 'docx') { color = '#60a5fa'; bg = 'rgba(96, 165, 250, 0.12)'; label = 'DOC'; }
+      else if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') { color = '#4ade80'; bg = 'rgba(74, 222, 128, 0.12)'; label = 'XLS'; }
+      else if (ext === 'html' || ext === 'htm') { color = '#fb923c'; bg = 'rgba(251, 146, 60, 0.12)'; label = 'HTML'; }
+      else if (ext === 'url') { color = '#a78bfa'; bg = 'rgba(167, 139, 250, 0.12)'; label = 'URL'; }
+      else if (ext === 'faq') { color = '#fbbf24'; bg = 'rgba(251, 191, 36, 0.12)'; label = 'FAQ'; }
+      else if (ext === 'md' || ext === 'markdown' || ext === 'txt') { color = '#38bdf8'; bg = 'rgba(56, 189, 248, 0.12)'; label = ext === 'txt' ? 'TXT' : 'MD'; }
+
+      return h('span', {
+        className: 'weknora-filetype-icon',
+        style: { background: bg, color },
+        'aria-hidden': true,
+      }, h('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none' },
+        h('path', { d: 'M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', stroke: color, strokeWidth: 1.5, strokeLinejoin: 'round', fill: 'none', opacity: 0.85 }),
+        h('path', { d: 'M14 3v4h4', stroke: color, strokeWidth: 1.5, strokeLinejoin: 'round' }),
+        h('text', {
+          x: 11.5, y: 17, textAnchor: 'middle', fill: color,
+          fontSize: label.length >= 4 ? 5.3 : 6.2, fontWeight: 700, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+        }, label),
+      ));
+    }
+
+    function stripDuplicateLeadingH1(content, title) {
+      if (!content || !title) return content || '';
+      const lines = content.replace(/\r\n?/gu, '\n').split('\n');
+      let firstNonEmpty = 0;
+      while (firstNonEmpty < lines.length && !lines[firstNonEmpty].trim()) firstNonEmpty++;
+      if (firstNonEmpty >= lines.length) return content;
+      const m = /^ {0,3}#\s+(.+)$/u.exec(lines[firstNonEmpty]);
+      if (m) {
+        const headingText = m[1].replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/gu, (_, s, l) => l || s).trim().toLowerCase();
+        if (headingText === title.trim().toLowerCase()) {
+          lines.splice(firstNonEmpty, 1);
+          return lines.join('\n').replace(/^\n+/, '');
+        }
+      }
+      return content;
+    }
+
+    function renderWikiInline(text, onOpenSlug, onHoverSlug = null) {
       if (typeof text !== 'string' || !text) return text;
-      const pattern = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)\s]+)\)/gu;
+      const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\(([^)\s]+)\)/gu;
       const out = [];
       let last = 0;
       for (const m of text.matchAll(pattern)) {
         out.push(text.slice(last, m.index));
         last = m.index + m[0].length;
-        if (m[1]) {
-          const slug = m[1].trim();
-          const label = (m[2] || m[1]).trim();
-          out.push(h('button', { key: m.index, type: 'button', className: 'weknora-wiki-link', onClick: () => onOpenSlug(slug) }, label));
-        } else if (m[3] && m[4]) {
-          const href = m[4].trim();
+        if (m[1] !== undefined) {
+          out.push(h('code', { key: m.index }, m[1]));
+        } else if (m[2] !== undefined) {
+          out.push(h('strong', { key: m.index }, m[2]));
+        } else if (m[3]) {
+          const slug = m[3].trim();
+          const label = (m[4] || m[3]).trim();
+          out.push(h('button', {
+            key: m.index,
+            type: 'button',
+            className: 'weknora-wiki-link',
+            onClick: () => onOpenSlug(slug),
+            onMouseEnter: onHoverSlug ? (e) => onHoverSlug(slug, e.currentTarget.getBoundingClientRect()) : undefined,
+            onMouseLeave: onHoverSlug ? () => onHoverSlug(null, null) : undefined,
+          }, label));
+        } else if (m[5] && m[6]) {
+          const href = m[6].trim();
           if (/^https?:\/\//i.test(href)) {
-            out.push(h('a', { key: m.index, href, target: '_blank', rel: 'noopener noreferrer' }, m[3]));
+            out.push(h('a', { key: m.index, href, target: '_blank', rel: 'noopener noreferrer' }, m[5]));
           } else {
-            out.push(h('button', { key: m.index, type: 'button', className: 'weknora-wiki-link', onClick: () => onOpenSlug(href.replace(/^\/+/, '')) }, m[3]));
+            const slug = href.replace(/^\/+/, '');
+            out.push(h('button', {
+              key: m.index,
+              type: 'button',
+              className: 'weknora-wiki-link',
+              onClick: () => onOpenSlug(slug),
+              onMouseEnter: onHoverSlug ? (e) => onHoverSlug(slug, e.currentTarget.getBoundingClientRect()) : undefined,
+              onMouseLeave: onHoverSlug ? () => onHoverSlug(null, null) : undefined,
+            }, m[5]));
           }
         }
       }
@@ -2370,7 +2697,7 @@ window.__ModuleLoader__.load({
       return headings;
     }
 
-    function renderWikiMarkdown(text, onOpenSlug, images = [], t = null) {
+    function renderWikiMarkdown(text, onOpenSlug, images = [], t = null, onHoverSlug = null) {
       const lines = (text || '').replace(/\r\n?/gu, '\n').split('\n');
       const imageBySource = new Map(imageList(images, new Set(), new Set()).map(img => [img.source, img]));
       const blocks = [];
@@ -2383,7 +2710,8 @@ window.__ModuleLoader__.load({
         const hMatch = /^ {0,3}(#{1,6})\s+(.+)$/u.exec(line);
         if (hMatch) {
           const hid = hMatch[1].length <= 4 ? `weknora-wiki-h-${headingIdx++}` : undefined;
-          blocks.push(h(`h${Math.min(6, hMatch[1].length + 1)}`, { key: i, id: hid }, renderWikiInline(hMatch[2], onOpenSlug)));
+          const level = Math.min(6, Math.max(2, hMatch[1].length));
+          blocks.push(h(`h${level}`, { key: i, id: hid }, renderWikiInline(hMatch[2], onOpenSlug, onHoverSlug)));
           continue;
         }
         const imgMatch = IMG_LINE_RE.exec(line.trim());
@@ -2405,44 +2733,115 @@ window.__ModuleLoader__.load({
           while (i < lines.length && /^ {0,3}[-*+]\s+/u.test(lines[i])) {
             items.push(lines[i++].replace(/^ {0,3}[-*+]\s+/u, ''));
           }
-          blocks.push(h('ul', { key: i }, items.map((it, idx) => h('li', { key: idx }, renderWikiInline(it, onOpenSlug)))));
+          blocks.push(h('ul', { key: i }, items.map((it, idx) => h('li', { key: idx }, renderWikiInline(it, onOpenSlug, onHoverSlug)))));
+          continue;
+        }
+        if (/^ {0,3}\d+[.)]\s+/u.test(line)) {
+          const items = [line.replace(/^ {0,3}\d+[.)]\s+/u, '')];
+          while (i < lines.length && /^ {0,3}\d+[.)]\s+/u.test(lines[i])) {
+            items.push(lines[i++].replace(/^ {0,3}\d+[.)]\s+/u, ''));
+          }
+          blocks.push(h('ol', { key: i }, items.map((it, idx) => h('li', { key: idx }, renderWikiInline(it, onOpenSlug, onHoverSlug)))));
+          continue;
+        }
+        if (/^ {0,3}>\s?/u.test(line)) {
+          const qLines = [line.replace(/^ {0,3}>\s?/u, '')];
+          while (i < lines.length && /^ {0,3}>\s?/u.test(lines[i])) {
+            qLines.push(lines[i++].replace(/^ {0,3}>\s?/u, ''));
+          }
+          blocks.push(h('blockquote', { key: i }, qLines.map((ln, idx) => h(Fragment, { key: idx }, idx > 0 ? h('br') : null, renderWikiInline(ln, onOpenSlug, onHoverSlug)))));
           continue;
         }
         const para = [line];
-        while (i < lines.length && lines[i].trim() && !/^ {0,3}(?:#{1,6}\s+|`{3,}|~{3,}|[-*+]\s+)/u.test(lines[i]) && !IMG_LINE_RE.test(lines[i].trim())) {
+        while (i < lines.length && lines[i].trim() && !/^ {0,3}(?:#{1,6}\s+|`{3,}|~{3,}|[-*+]\s+|\d+[.)]\s+|>\s?)/u.test(lines[i]) && !IMG_LINE_RE.test(lines[i].trim())) {
           para.push(lines[i++]);
         }
-        blocks.push(h('p', { key: i }, para.map((ln, idx) => h(Fragment, { key: idx }, idx > 0 ? h('br') : null, renderWikiInline(ln, onOpenSlug)))));
+        blocks.push(h('p', { key: i }, para.map((ln, idx) => h(Fragment, { key: idx }, idx > 0 ? h('br') : null, renderWikiInline(ln, onOpenSlug, onHoverSlug)))));
       }
       return h('div', { className: 'weknora-body' }, blocks);
     }
 
-    function computeGraphLayout(nodes, edges) {
-      const capped = nodes.slice(0, 220);
+    function inferNodeCluster(node, fallbackLabel) {
+      if (node.group && String(node.group).trim()) return String(node.group).trim();
+      const title = (node.title || node.slug || '').toUpperCase();
+      if (/\b(HANA|DB|MYSQL|REDIS|MONGO|SQL)\b/.test(title)) return '数据库 / HANA';
+      if (/\b(SAP|S4HANA|ECC|ABAP|FICO|DART|FTWP|SS4|DS4|QS4|PS4)\b/.test(title)) return 'SAP / ERP';
+      if (/\b(OA|ECOLOGY|泛微|IAM|AUTHENTIK|SSO|LDAP)\b/.test(title)) return 'OA / 认证';
+      if (/(监控|运维|告警|部署|备份|日志|PROMETHEUS|NGINX|DOCKER|K8S)/.test(title)) return '运维监控';
+      return fallbackLabel;
+    }
+
+    function computeGraphLayout(nodes, edges, mode = 'global', otherClusterLabel = 'Other') {
+      const capped = nodes.slice(0, 260);
       const idToIndex = new Map(capped.map((n, idx) => [n.id, idx]));
       const activeEdges = edges.filter(e => idToIndex.has(e.source) && idToIndex.has(e.target));
       const count = capped.length;
-      if (!count) return { positions: [], edges: [] };
-      const width = 920;
-      const height = 560;
+      if (!count) return { positions: [], edges: [], clusters: [], idToIndex };
+
+      const degArr = new Array(count).fill(0);
+      for (const e of activeEdges) {
+        degArr[idToIndex.get(e.source)]++;
+        degArr[idToIndex.get(e.target)]++;
+      }
+
+      const width = 1040;
+      const height = 640;
       const cx = width / 2;
       const cy = height / 2;
-      const radius = Math.min(width, height) * 0.36;
+
+      if (mode === 'cluster') {
+        const groups = new Map();
+        capped.forEach((n, idx) => {
+          const g = inferNodeCluster(n, otherClusterLabel);
+          if (!groups.has(g)) groups.set(g, []);
+          groups.get(g).push({ node: n, idx, deg: degArr[idx] });
+        });
+        const entries = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+        const clusterCount = entries.length;
+        const pos = new Array(count);
+        const clusters = [];
+        const orbitR = clusterCount <= 1 ? 0 : Math.min(width, height) * 0.34;
+        entries.forEach(([label, members], gi) => {
+          const angle = clusterCount <= 1 ? 0 : (2 * Math.PI * gi) / clusterCount - Math.PI / 2;
+          const gcx = cx + Math.cos(angle) * orbitR;
+          const gcy = cy + Math.sin(angle) * orbitR;
+          members.sort((a, b) => b.deg - a.deg);
+          const localR = Math.min(135, Math.max(46, 26 + Math.sqrt(members.length) * 18));
+          clusters.push({ label, x: gcx, y: gcy, r: localR + 22, count: members.length });
+          members.forEach((m, mi) => {
+            if (mi === 0 && members.length > 2) {
+              pos[m.idx] = { x: gcx, y: gcy };
+            } else {
+              const a = (2 * Math.PI * mi) / Math.max(1, members.length) + gi * 0.4;
+              const ring = localR * (0.35 + 0.65 * Math.sqrt((mi + 1) / members.length));
+              pos[m.idx] = { x: gcx + Math.cos(a) * ring, y: gcy + Math.sin(a) * ring };
+            }
+          });
+        });
+        return {
+          positions: capped.map((node, idx) => ({ ...node, x: pos[idx].x, y: pos[idx].y, deg: degArr[idx] })),
+          edges: activeEdges,
+          clusters,
+          idToIndex,
+        };
+      }
+
+      const radius = Math.min(width, height) * 0.42;
       const pos = capped.map((n, idx) => {
         const angle = (2 * Math.PI * idx) / count;
-        const r = n.pageType === 'index' ? 0 : radius * (0.55 + 0.45 * ((idx % 5) / 4));
+        const r = n.pageType === 'index' ? 0 : radius * (0.35 + 0.65 * Math.sqrt(((idx % 11) + 1) / 11));
         return { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, vx: 0, vy: 0 };
       });
-      const iterations = count > 120 ? 35 : 65;
-      const kRepel = 2600;
-      const kSpring = 0.035;
-      const targetLen = count > 80 ? 85 : 115;
+      const iterations = count > 140 ? 48 : 75;
+      const kRepel = count > 120 ? 4800 : 3400;
+      const kSpring = 0.028;
+      const targetLen = count > 100 ? 110 : 135;
       for (let iter = 0; iter < iterations; iter++) {
         for (let a = 0; a < count; a++) {
           for (let b = a + 1; b < count; b++) {
             const dx = pos[b].x - pos[a].x;
             const dy = pos[b].y - pos[a].y;
-            const d2 = dx * dx + dy * dy + 25;
+            const d2 = dx * dx + dy * dy + 36;
             const d = Math.sqrt(d2);
             const f = kRepel / d2;
             const fx = (dx / d) * f;
@@ -2464,28 +2863,49 @@ window.__ModuleLoader__.load({
           pos[b].vx -= fx; pos[b].vy -= fy;
         }
         for (let i = 0; i < count; i++) {
-          pos[i].vx += (cx - pos[i].x) * 0.008;
-          pos[i].vy += (cy - pos[i].y) * 0.008;
-          pos[i].x += Math.max(-18, Math.min(18, pos[i].vx * 0.45));
-          pos[i].y += Math.max(-18, Math.min(18, pos[i].vy * 0.45));
-          pos[i].vx *= 0.6;
-          pos[i].vy *= 0.6;
+          pos[i].vx += (cx - pos[i].x) * 0.006;
+          pos[i].vy += (cy - pos[i].y) * 0.006;
+          pos[i].x += Math.max(-22, Math.min(22, pos[i].vx * 0.45));
+          pos[i].y += Math.max(-22, Math.min(22, pos[i].vy * 0.45));
+          pos[i].vx *= 0.58;
+          pos[i].vy *= 0.58;
+        }
+      }
+      // Collision separation pass so circles never overlap
+      for (let pass = 0; pass < 3; pass++) {
+        for (let a = 0; a < count; a++) {
+          const ra = Math.min(16, Math.max(4, 4 + Math.sqrt(degArr[a]) * 2.1));
+          for (let b = a + 1; b < count; b++) {
+            const rb = Math.min(16, Math.max(4, 4 + Math.sqrt(degArr[b]) * 2.1));
+            const minDist = ra + rb + 10;
+            const dx = pos[b].x - pos[a].x;
+            const dy = pos[b].y - pos[a].y;
+            const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+            if (d < minDist) {
+              const push = (minDist - d) * 0.5;
+              const ux = dx / d;
+              const uy = dy / d;
+              pos[a].x -= ux * push; pos[a].y -= uy * push;
+              pos[b].x += ux * push; pos[b].y += uy * push;
+            }
+          }
         }
       }
       return {
-        positions: capped.map((node, idx) => ({ ...node, x: pos[idx].x, y: pos[idx].y })),
+        positions: capped.map((node, idx) => ({ ...node, x: pos[idx].x, y: pos[idx].y, deg: degArr[idx] })),
         edges: activeEdges,
+        clusters: [],
         idToIndex,
       };
     }
 
     function graphNodeColor(pageType) {
       const t = (pageType || '').toLowerCase();
-      if (t === 'index') return '#22c55e';
-      if (t === 'summary') return '#3b82f6';
-      if (t === 'entity') return '#14b8a6';
-      if (t === 'concept') return '#a855f7';
-      return '#94a3b8';
+      if (t === 'index') return '#4ADE80';
+      if (t === 'summary') return '#60A5FA';
+      if (t === 'concept') return '#A78BFA';
+      if (t === 'entity') return '#FBBF24';
+      return '#94A3B8';
     }
 
     function dispatchWorkbenchJump(detail) {
@@ -2501,7 +2921,7 @@ window.__ModuleLoader__.load({
       return Promise.resolve(false);
     }
 
-    function WikiView({ kbId, kbName, initialSlug, onAskCopy, t }) {
+    function WikiView({ kbId, kbName, initialSlug, sidebarVisible = true, focusMode = false, onAskCopy, onJumpDoc, t }) {
       const [pages, setPages] = useState([]);
       const [folders, setFolders] = useState([]);
       const [subTab, setSubTab] = useState('knowledge'); // 'knowledge' | 'summary'
@@ -2511,6 +2931,10 @@ window.__ModuleLoader__.load({
       const [history, setHistory] = useState([initialSlug || 'index']);
       const [historyIdx, setHistoryIdx] = useState(0);
       const [activePage, setActivePage] = useState(null);
+      const [activeHeadingId, setActiveHeadingId] = useState('');
+      const [hoverPreview, setHoverPreview] = useState(null); // { page, x, y }
+      const [sidebarWidth, setSidebarWidth] = useState(256);
+      const [resizing, setResizing] = useState(false);
       const [loadingList, setLoadingList] = useState(false);
       const [loadingPage, setLoadingPage] = useState(false);
       const [errorMsg, setErrorMsg] = useState('');
@@ -2543,6 +2967,7 @@ window.__ModuleLoader__.load({
         if (!kbId) return;
         const target = slug || 'index';
         setActiveSlug(target);
+        setHoverPreview(null);
         if (pushHistory) {
           setHistory(prev => {
             const sliced = prev.slice(0, historyIdx + 1);
@@ -2566,6 +2991,7 @@ window.__ModuleLoader__.load({
             return;
           }
           setActivePage(data.page || null);
+          setActiveHeadingId('');
           if (readerRef.current) readerRef.current.scrollTop = 0;
         } catch (err) {
           setErrorMsg(err?.message || t('failed'));
@@ -2589,7 +3015,62 @@ window.__ModuleLoader__.load({
         openPage(startSlug, { pushHistory: false });
       }, [kbId, initialSlug]);
 
-      const headings = useMemo(() => extractWikiHeadings(activePage?.content || ''), [activePage?.content]);
+      const cleanedContent = useMemo(
+        () => stripDuplicateLeadingH1(activePage?.content || activePage?.summary || '', activePage?.title || ''),
+        [activePage?.content, activePage?.summary, activePage?.title],
+      );
+      const headings = useMemo(() => extractWikiHeadings(cleanedContent), [cleanedContent]);
+
+      // Track active heading while scrolling
+      useEffect(() => {
+        const el = readerRef.current;
+        if (!el || headings.length === 0) return () => {};
+        const onScroll = () => {
+          const top = el.getBoundingClientRect().top + 80;
+          let current = headings[0]?.id || '';
+          for (const hd of headings) {
+            const node = el.querySelector(`#${hd.id}`);
+            if (node && node.getBoundingClientRect().top <= top) current = hd.id;
+          }
+          setActiveHeadingId(current);
+        };
+        onScroll();
+        el.addEventListener('scroll', onScroll, { passive: true });
+        return () => el.removeEventListener('scroll', onScroll);
+      }, [headings, activePage?.slug]);
+
+      const pageBySlug = useMemo(() => {
+        const map = new Map();
+        for (const p of pages) {
+          if (p.slug) map.set(p.slug, p);
+          if (p.title) map.set(p.title.toLowerCase(), p);
+        }
+        return map;
+      }, [pages]);
+
+      function handleHoverSlug(slug, rect) {
+        if (!slug || !rect) { setHoverPreview(null); return; }
+        const found = pageBySlug.get(slug) || pageBySlug.get(slug.toLowerCase());
+        if (!found) { setHoverPreview(null); return; }
+        const x = Math.max(12, Math.min(rect.left, window.innerWidth - 296));
+        const y = rect.bottom + 8 + 120 > window.innerHeight ? Math.max(12, rect.top - 110) : rect.bottom + 8;
+        setHoverPreview({ page: found, x, y });
+      }
+
+      function startResize(e) {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = sidebarWidth;
+        setResizing(true);
+        const onMove = (ev) => setSidebarWidth(Math.max(196, Math.min(420, startW + (ev.clientX - startX))));
+        const onUp = () => {
+          setResizing(false);
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      }
 
       const folderNameById = useMemo(() => new Map(folders.map(f => [f.id, f.name])), [folders]);
       const filteredPages = useMemo(() => {
@@ -2601,117 +3082,200 @@ window.__ModuleLoader__.load({
       const groupedKnowledge = useMemo(() => {
         const groups = new Map();
         for (const p of knowledgePages) {
-          const group = p.folderName || (p.folderId ? folderNameById.get(p.folderId) : '') || p.pageType || t('wikiUncategorized');
+          const rawGroup = p.folderName || (p.folderId ? folderNameById.get(p.folderId) : '') || translateWikiType(p.pageType, t) || t('wikiUncategorized');
+          const group = translateWikiType(rawGroup, t) || rawGroup;
           if (!groups.has(group)) groups.set(group, []);
           groups.get(group).push(p);
         }
         return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'));
       }, [knowledgePages, folderNameById, t]);
 
+      const activeFolderLabel = useMemo(() => {
+        if (!activePage) return '';
+        const raw = activePage.folderName || (activePage.folderId ? folderNameById.get(activePage.folderId) : '') || '';
+        return translateWikiType(raw, t) || raw;
+      }, [activePage, folderNameById, t]);
+
+      const sourceDocs = useMemo(() => {
+        if (!activePage) return [];
+        const raw = activePage.sourceDocs || activePage.sources || (activePage.documentTitle ? [activePage.documentTitle] : []);
+        return Array.isArray(raw) ? raw.filter(Boolean) : [];
+      }, [activePage]);
+
+      const showRightAside = !focusMode && activePage && (headings.length > 0 || (activePage.outLinks?.length > 0) || (activePage.inLinks?.length > 0) || sourceDocs.length > 0);
+
       return h('div', { className: 'weknora-wiki-layout' },
-        h('aside', { className: 'weknora-wiki-sidebar' },
-          h('input', {
-            className: 'weknora-input',
-            type: 'search',
-            value: searchText,
-            placeholder: t('wikiSearch'),
-            onChange: e => setSearchText(e.target.value),
-            onKeyDown: e => { if (e.key === 'Enter') loadPages(e.target.value); },
-          }),
-          h('button', {
-            type: 'button',
-            className: `weknora-wiki-item${activeSlug === 'index' ? ' is-active' : ''}`,
-            onClick: () => openPage('index'),
-          }, h('span', { className: 'weknora-wiki-item-label' }, `📑 ${t('wikiIndex')}`)),
-          h('div', { className: 'weknora-row', style: { gap: '4px' } },
-            h('button', {
-              type: 'button',
-              className: `weknora-wb-navtab${subTab === 'knowledge' ? ' is-active' : ''}`,
-              onClick: () => setSubTab('knowledge'),
-            }, `${t('wikiKnowledge')} (${knowledgePages.length})`),
-            h('button', {
-              type: 'button',
-              className: `weknora-wb-navtab${subTab === 'summary' ? ' is-active' : ''}`,
-              onClick: () => setSubTab('summary'),
-            }, `${t('wikiSummary')} (${summaryPages.length})`),
-          ),
-          h('div', { className: 'weknora-wiki-tree' },
-            loadingList && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
-            !loadingList && subTab === 'summary' && summaryPages.map(p => h('button', {
-              key: p.slug, type: 'button',
-              className: `weknora-wiki-item${activeSlug === p.slug ? ' is-active' : ''}`,
-              onClick: () => openPage(p.slug),
-            }, h('span', { className: 'weknora-wiki-item-label', title: p.title }, p.title))),
-            !loadingList && subTab === 'knowledge' && groupedKnowledge.map(([group, items]) => {
-              const isOpen = expandedFolders[group] === true || searchText.trim().length > 0;
-              return h('div', { key: group },
-                h('button', {
-                  type: 'button',
-                  className: 'weknora-wiki-folder-head',
-                  onClick: () => setExpandedFolders(prev => ({ ...prev, [group]: !prev[group] })),
-                },
-                h('span', { className: 'weknora-wiki-item-label' }, `${isOpen ? '▾' : '▸'} ${group}`),
-                h('span', { className: 'weknora-caption' }, String(items.length))),
-                isOpen && h('div', { className: 'weknora-wiki-children' },
-                  items.map(p => h('button', {
-                    key: p.slug, type: 'button',
-                    className: `weknora-wiki-item${activeSlug === p.slug ? ' is-active' : ''}`,
-                    onClick: () => openPage(p.slug),
-                  }, h('span', { className: 'weknora-wiki-item-label', title: p.title }, p.title)))),
-              );
-            }),
-          ),
-        ),
-        h('main', { className: 'weknora-wiki-reader', ref: readerRef },
-          loadingPage && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
-          !loadingPage && errorMsg && h('p', { className: 'weknora-caption' }, errorMsg),
-          !loadingPage && !errorMsg && !activePage && h('p', { className: 'weknora-caption' }, t('wikiEmpty')),
-          !loadingPage && activePage && h(Fragment, null,
-            h('div', { className: 'weknora-header' },
-              h('div', { className: 'weknora-actions' },
-                h('button', {
-                  type: 'button', className: 'weknora-button weknora-button-sm',
-                  disabled: historyIdx <= 0, title: t('wikiBack'),
-                  onClick: () => goHistory(-1),
-                }, '←'),
-                h('button', {
-                  type: 'button', className: 'weknora-button weknora-button-sm',
-                  disabled: historyIdx >= history.length - 1, title: t('wikiForward'),
-                  onClick: () => goHistory(1),
-                }, '→'),
-              ),
-              h('h2', { style: { margin: 0, fontSize: '20px' } }, activePage.title || activePage.slug),
-              activePage.pageType && h('span', { className: 'weknora-badge' }, activePage.pageType),
-              activePage.updatedAt && h('span', { className: 'weknora-caption' }, formatShortTime(activePage.updatedAt)),
-              onAskCopy && h('button', {
+        sidebarVisible && h(Fragment, null,
+          h('aside', { className: 'weknora-wiki-sidebar', style: { width: `${sidebarWidth}px` } },
+            h('div', { className: 'weknora-input-icon-left', style: { flex: 'none' } },
+              h(WkIcon, { name: 'search', size: 13 }),
+              h('input', {
+                className: 'weknora-wb-search-input',
+                type: 'search',
+                value: searchText,
+                placeholder: t('wikiSearch'),
+                onChange: e => setSearchText(e.target.value),
+                onKeyDown: e => { if (e.key === 'Enter') loadPages(e.target.value); },
+              }),
+            ),
+            h('div', { className: 'weknora-wiki-seg' },
+              h('button', {
                 type: 'button',
-                className: 'weknora-button weknora-button-sm',
-                style: { marginInlineStart: 'auto' },
-                onClick: () => onAskCopy(activePage.title || activePage.slug),
-              }, t('wbCopyAsk')),
+                className: `weknora-wiki-seg-btn${subTab === 'knowledge' ? ' is-active' : ''}`,
+                onClick: () => setSubTab('knowledge'),
+              }, t('wikiKnowledge'), h('span', { style: { opacity: 0.7 } }, knowledgePages.length)),
+              h('button', {
+                type: 'button',
+                className: `weknora-wiki-seg-btn${subTab === 'summary' ? ' is-active' : ''}`,
+                onClick: () => setSubTab('summary'),
+              }, t('wikiSummary'), h('span', { style: { opacity: 0.7 } }, summaryPages.length)),
             ),
-            headings.length >= 2 && h('nav', { className: 'weknora-wiki-toc', 'aria-label': t('wikiToc') },
-              h('span', { className: 'weknora-caption' }, `${t('wikiToc')}:`),
-              headings.slice(0, 14).map(hd => h('button', {
-                key: hd.id, type: 'button', className: 'weknora-wiki-toc-btn',
-                onClick: () => readerRef.current?.querySelector(`#${hd.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-              }, hd.text)),
+            h('button', {
+              type: 'button',
+              className: `weknora-wiki-item${activeSlug === 'index' ? ' is-active' : ''}`,
+              onClick: () => openPage('index'),
+            }, h('span', { className: 'weknora-wiki-item-label' }, t('wikiIndex'))),
+            h('div', { className: 'weknora-wiki-tree' },
+              loadingList && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
+              !loadingList && subTab === 'summary' && summaryPages.map(p => h('button', {
+                key: p.slug, type: 'button',
+                className: `weknora-wiki-item${activeSlug === p.slug ? ' is-active' : ''}`,
+                title: p.title,
+                onClick: () => openPage(p.slug),
+              }, h('span', { className: 'weknora-wiki-item-label' }, p.title))),
+              !loadingList && subTab === 'knowledge' && groupedKnowledge.map(([group, items]) => {
+                const isOpen = expandedFolders[group] === true || searchText.trim().length > 0 || items.some(it => it.slug === activeSlug);
+                return h('div', { key: group, style: { minInlineSize: 0 } },
+                  h('button', {
+                    type: 'button',
+                    className: 'weknora-wiki-folder-head',
+                    title: group,
+                    onClick: () => setExpandedFolders(prev => ({ ...prev, [group]: !isOpen })),
+                  },
+                  h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', minInlineSize: 0, flex: 1 } },
+                    h(WkIcon, { name: isOpen ? 'chevron-down' : 'chevron-right', size: 12, style: { opacity: 0.65 } }),
+                    h('span', { className: 'weknora-wiki-item-label' }, group),
+                  ),
+                  h('span', { className: 'weknora-caption', style: { flex: 'none' } }, String(items.length))),
+                  isOpen && h('div', { className: 'weknora-wiki-children' },
+                    items.map(p => h('button', {
+                      key: p.slug, type: 'button',
+                      className: `weknora-wiki-item${activeSlug === p.slug ? ' is-active' : ''}`,
+                      title: p.title,
+                      onClick: () => openPage(p.slug),
+                    }, h('span', { className: 'weknora-wiki-item-label' }, p.title)))),
+                );
+              }),
             ),
-            renderWikiMarkdown(activePage.content || activePage.summary || '', openPage, activePage.images || [], t),
-            activePage.outLinks?.length > 0 && h('div', { className: 'weknora-field' },
-              h('span', { className: 'weknora-caption' }, t('wikiRelated')),
-              h('div', { className: 'weknora-actions' }, activePage.outLinks.map(slug => h('button', {
-                key: slug, type: 'button', className: 'weknora-button weknora-button-sm',
-                onClick: () => openPage(slug),
-              }, slug))),
+          ),
+          h('div', {
+            className: `weknora-resizer${resizing ? ' is-dragging' : ''}`,
+            onMouseDown: startResize,
+            role: 'separator',
+            'aria-orientation': 'vertical',
+          }),
+        ),
+        h('div', { className: 'weknora-wiki-main' },
+          h('main', { className: 'weknora-wiki-reader', ref: readerRef },
+            h('div', { className: 'weknora-wiki-article' },
+              loadingPage && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
+              !loadingPage && errorMsg && h('p', { className: 'weknora-caption' }, errorMsg),
+              !loadingPage && !errorMsg && !activePage && h('p', { className: 'weknora-caption' }, t('wikiEmpty')),
+              !loadingPage && activePage && h(Fragment, null,
+                h('div', { className: 'weknora-wiki-navrow' },
+                  h('div', { className: 'weknora-wiki-crumb' },
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                      disabled: historyIdx <= 0, title: t('wikiBack'),
+                      onClick: () => goHistory(-1),
+                    }, h(WkIcon, { name: 'arrow-left', size: 14 })),
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                      disabled: historyIdx >= history.length - 1, title: t('wikiForward'),
+                      onClick: () => goHistory(1),
+                    }, h(WkIcon, { name: 'arrow-right', size: 14 })),
+                    activeFolderLabel && h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                      `${activeFolderLabel} / ${activePage.title || activePage.slug}`),
+                  ),
+                  onAskCopy && h('button', {
+                    type: 'button',
+                    className: 'weknora-button weknora-button-ghost weknora-button-sm',
+                    onClick: () => onAskCopy(activePage.title || activePage.slug),
+                  }, h(WkIcon, { name: 'copy', size: 13 }), t('wbCopyAsk')),
+                ),
+                h('h1', { className: 'weknora-wiki-h1' }, activePage.title || activePage.slug),
+                h('div', { className: 'weknora-wiki-meta' },
+                  activePage.pageType && h('span', { className: 'weknora-badge' }, translateWikiType(activePage.pageType, t)),
+                  activePage.updatedAt && h('span', null, `${t('wikiUpdatedAt')} ${formatShortTime(activePage.updatedAt)}`),
+                ),
+                renderWikiMarkdown(cleanedContent, openPage, activePage.images || [], t, handleHoverSlug),
+              ),
             ),
-            activePage.inLinks?.length > 0 && h('div', { className: 'weknora-field' },
-              h('span', { className: 'weknora-caption' }, t('wikiBacklinks')),
-              h('div', { className: 'weknora-actions' }, activePage.inLinks.map(slug => h('button', {
-                key: slug, type: 'button', className: 'weknora-button weknora-button-sm',
-                onClick: () => openPage(slug),
-              }, slug))),
+          ),
+          showRightAside && h('aside', { className: 'weknora-wiki-aside' },
+            headings.length > 0 && h('div', { className: 'weknora-wiki-aside-sec' },
+              h('div', { className: 'weknora-wiki-aside-title' }, t('wikiToc')),
+              h('nav', { className: 'weknora-wiki-toc-list', 'aria-label': t('wikiToc') },
+                headings.slice(0, 24).map(hd => h('button', {
+                  key: hd.id,
+                  type: 'button',
+                  className: `weknora-wiki-toc-btn${activeHeadingId === hd.id ? ' is-active' : ''}`,
+                  style: { paddingInlineStart: `${6 + Math.max(0, hd.level - 2) * 10}px` },
+                  title: hd.text,
+                  onClick: () => {
+                    setActiveHeadingId(hd.id);
+                    readerRef.current?.querySelector(`#${hd.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  },
+                },
+                activeHeadingId === hd.id && h('span', { className: 'weknora-wb-dot is-ok' }),
+                h('span', null, hd.text))),
+              ),
             ),
+            activePage.outLinks?.length > 0 && h('div', { className: 'weknora-wiki-aside-sec' },
+              h('div', { className: 'weknora-wiki-aside-title' }, t('wikiRelated')),
+              h('div', { className: 'weknora-wiki-toc-list' }, activePage.outLinks.map(slug => {
+                const label = pageBySlug.get(slug)?.title || slug;
+                return h('button', {
+                  key: slug, type: 'button', className: 'weknora-wiki-rel-btn', title: label,
+                  onClick: () => openPage(slug),
+                  onMouseEnter: e => handleHoverSlug(slug, e.currentTarget.getBoundingClientRect()),
+                  onMouseLeave: () => handleHoverSlug(null, null),
+                }, h(WkIcon, { name: 'arrow-up-right', size: 12 }), h('span', null, label));
+              })),
+            ),
+            activePage.inLinks?.length > 0 && h('div', { className: 'weknora-wiki-aside-sec' },
+              h('div', { className: 'weknora-wiki-aside-title' }, t('wikiBacklinks')),
+              h('div', { className: 'weknora-wiki-toc-list' }, activePage.inLinks.map(slug => {
+                const label = pageBySlug.get(slug)?.title || slug;
+                return h('button', {
+                  key: slug, type: 'button', className: 'weknora-wiki-rel-btn', title: label,
+                  onClick: () => openPage(slug),
+                  onMouseEnter: e => handleHoverSlug(slug, e.currentTarget.getBoundingClientRect()),
+                  onMouseLeave: () => handleHoverSlug(null, null),
+                }, h(WkIcon, { name: 'arrow-down-left', size: 12 }), h('span', null, label));
+              })),
+            ),
+            sourceDocs.length > 0 && h('div', { className: 'weknora-wiki-aside-sec' },
+              h('div', { className: 'weknora-wiki-aside-title' }, t('wikiSources')),
+              h('div', { className: 'weknora-wiki-toc-list' }, sourceDocs.map((src, idx) => {
+                const title = typeof src === 'string' ? src : (src.title || src.fileName || '');
+                if (!title) return null;
+                return h('button', {
+                  key: idx, type: 'button', className: 'weknora-wiki-rel-btn', title,
+                  onClick: () => onJumpDoc?.(title),
+                }, h(WkIcon, { name: 'arrow-up-right', size: 12 }), h('span', null, title));
+              })),
+            ),
+          ),
+          hoverPreview && h('div', {
+            className: 'weknora-wiki-hovercard',
+            style: { left: `${hoverPreview.x}px`, top: `${hoverPreview.y}px` },
+          },
+            h('div', { className: 'weknora-row', style: { justifyContent: 'space-between', gap: '6px' } },
+              h('strong', { style: { fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, hoverPreview.page.title || hoverPreview.page.slug),
+              hoverPreview.page.pageType && h('span', { className: 'weknora-badge' }, translateWikiType(hoverPreview.page.pageType, t)),
+            ),
+            hoverPreview.page.summary && h('p', { style: { margin: 0, fontSize: '12px', color: 'var(--wk-text-2)', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }, hoverPreview.page.summary),
           ),
         ),
       );
@@ -2723,13 +3287,17 @@ window.__ModuleLoader__.load({
       const [loading, setLoading] = useState(false);
       const [errorMsg, setErrorMsg] = useState('');
       const [queryText, setQueryText] = useState('');
+      const [graphMode, setGraphMode] = useState('global'); // 'global' | 'local' | 'cluster'
+      const [modeMenuOpen, setModeMenuOpen] = useState(false);
       const [selectedId, setSelectedId] = useState('');
       const [hoveredId, setHoveredId] = useState('');
       const [hiddenTypes, setHiddenTypes] = useState(() => new Set());
-      const [hopLimit, setHopLimit] = useState(0); // 0 = all, 1 = 1-hop, 2 = 2-hop
-      const [zoom, setZoom] = useState(1);
+      const [localHops, setLocalHops] = useState(2); // 1 | 2 | 3
+      const [zoom, setZoom] = useState(0.85);
       const [pan, setPan] = useState({ x: 0, y: 0 });
       const dragRef = useRef(null);
+      const modeMenuRef = useRef(null);
+      useDismiss(modeMenuRef, modeMenuOpen, () => setModeMenuOpen(false));
 
       async function loadWikiGraph() {
         if (!kbId) return;
@@ -2789,18 +3357,33 @@ window.__ModuleLoader__.load({
         return map;
       }, [edges]);
 
+      // Pick default anchor when switching to local mode with no selection
+      const localAnchorId = useMemo(() => {
+        if (selectedId) return selectedId;
+        if (!nodes.length) return '';
+        const idxNode = nodes.find(n => (n.pageType || '').toLowerCase() === 'index');
+        if (idxNode) return idxNode.id;
+        let best = nodes[0];
+        let bestDeg = -1;
+        for (const n of nodes) {
+          const d = fullNeighborMap.get(n.id)?.size ?? 0;
+          if (d > bestDeg) { best = n; bestDeg = d; }
+        }
+        return best.id;
+      }, [selectedId, nodes, fullNeighborMap]);
+
       const filteredNodes = useMemo(() => {
         const q = queryText.trim().toLowerCase();
         let list = nodes.filter(n => {
           const typeKey = (n.pageType || '').toLowerCase();
           if (typeKey && hiddenTypes.has(typeKey)) return false;
           if (!q) return true;
-          return n.title.toLowerCase().includes(q) || n.slug.toLowerCase().includes(q) || (n.group || '').toLowerCase().includes(q);
+          return (n.title || '').toLowerCase().includes(q) || (n.slug || '').toLowerCase().includes(q) || (n.group || '').toLowerCase().includes(q);
         });
-        if (selectedId && hopLimit > 0) {
-          const allowed = new Set([selectedId]);
-          let frontier = [selectedId];
-          for (let step = 0; step < hopLimit; step++) {
+        if (graphMode === 'local' && localAnchorId) {
+          const allowed = new Set([localAnchorId]);
+          let frontier = [localAnchorId];
+          for (let step = 0; step < localHops; step++) {
             const next = [];
             for (const cur of frontier) {
               for (const nb of (fullNeighborMap.get(cur) ?? [])) {
@@ -2812,9 +3395,12 @@ window.__ModuleLoader__.load({
           list = list.filter(n => allowed.has(n.id));
         }
         return list;
-      }, [nodes, queryText, hiddenTypes, selectedId, hopLimit, fullNeighborMap]);
+      }, [nodes, queryText, hiddenTypes, graphMode, localAnchorId, localHops, fullNeighborMap]);
 
-      const layout = useMemo(() => computeGraphLayout(filteredNodes, edges), [filteredNodes, edges]);
+      const layout = useMemo(
+        () => computeGraphLayout(filteredNodes, edges, graphMode, t('graphClusterOther')),
+        [filteredNodes, edges, graphMode, t],
+      );
 
       function fitView() {
         if (!layout.positions.length) { setZoom(1); setPan({ x: 0, y: 0 }); return; }
@@ -2825,14 +3411,15 @@ window.__ModuleLoader__.load({
           if (n.y < minY) minY = n.y;
           if (n.y > maxY) maxY = n.y;
         }
-        const spanX = Math.max(120, maxX - minX + 120);
-        const spanY = Math.max(100, maxY - minY + 100);
-        const nextZoom = Math.max(0.4, Math.min(2.2, +(Math.min(860 / spanX, 500 / spanY)).toFixed(2)));
+        const spanX = Math.max(160, maxX - minX + 140);
+        const spanY = Math.max(120, maxY - minY + 120);
+        const nextZoom = Math.max(0.35, Math.min(2.2, +(Math.min(960 / spanX, 560 / spanY)).toFixed(2)));
         const midX = (minX + maxX) / 2;
         const midY = (minY + maxY) / 2;
         setZoom(nextZoom);
-        setPan({ x: Math.round((460 - midX) * nextZoom), y: Math.round((280 - midY) * nextZoom) });
+        setPan({ x: Math.round((520 - midX) * nextZoom), y: Math.round((320 - midY) * nextZoom) });
       }
+
       const focusId = hoveredId || selectedId;
       const neighborMap = useMemo(() => {
         const map = new Map();
@@ -2851,41 +3438,71 @@ window.__ModuleLoader__.load({
         return [...(neighborMap.get(selectedId) ?? [])].map(id => nodeById.get(id)).filter(Boolean);
       }, [selectedId, neighborMap, nodeById]);
 
-      return h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minBlockSize: 0, overflow: 'hidden' } },
-        h('div', { className: 'weknora-wb-toolbar' },
-          h('div', { className: 'weknora-row' },
-            h('span', { className: 'weknora-badge' }, `${layout.positions.length} ${t('graphNodes')}`),
-            h('span', { className: 'weknora-badge' }, `${layout.edges.length} ${t('graphEdges')}`),
-          ),
-          h('div', { className: 'weknora-wb-tools' },
-            h('input', {
-              className: 'weknora-input weknora-wb-search',
-              type: 'search',
-              value: queryText,
-              placeholder: t('graphFilterPlaceholder'),
-              onChange: e => setQueryText(e.target.value),
-              onKeyDown: e => { if (e.key === 'Enter' && queryText.trim()) runEntitySearch(); },
-            }),
-            h('button', { type: 'button', className: 'weknora-button', disabled: loading || !queryText.trim(), onClick: runEntitySearch }, t('graphEntitySearch')),
-            h('button', { type: 'button', className: 'weknora-button', onClick: () => setZoom(z => Math.min(2.5, +(z + 0.2).toFixed(2))) }, '+'),
-            h('button', { type: 'button', className: 'weknora-button', onClick: () => setZoom(z => Math.max(0.4, +(z - 0.2).toFixed(2))) }, '−'),
-            h('button', { type: 'button', className: 'weknora-button', onClick: fitView }, t('graphFit')),
-            h('button', { type: 'button', className: 'weknora-button', onClick: () => { setZoom(1); setPan({ x: 0, y: 0 }); setQueryText(''); setHiddenTypes(new Set()); setHopLimit(0); loadWikiGraph(); } }, t('graphReset')),
-          ),
-        ),
+      // Progressive zoom-level label selection with 2D screen-space bounding-box collision avoidance
+      const visibleLabelIds = useMemo(() => {
+        const chosen = new Set();
+        const boxes = [];
+        const candidates = [...layout.positions].sort((a, b) => {
+          const pa = (a.id === focusId ? 10000 : 0) + (a.pageType === 'index' ? 5000 : 0) + (a.deg || 0);
+          const pb = (b.id === focusId ? 10000 : 0) + (b.pageType === 'index' ? 5000 : 0) + (b.deg || 0);
+          return pb - pa;
+        });
+
+        let maxLabels = 12;
+        if (zoom >= 1.5) maxLabels = candidates.length;
+        else if (zoom >= 1.0) maxLabels = 75;
+        else if (zoom >= 0.6) maxLabels = 32;
+        else maxLabels = 12;
+
+        const focusNeighbors = focusId ? neighborMap.get(focusId) : null;
+
+        for (const node of candidates) {
+          const isFocus = node.id === focusId;
+          const isNb = Boolean(focusNeighbors?.has(node.id));
+          if (!isFocus && !isNb && chosen.size >= maxLabels) continue;
+
+          const r = Math.min(16, Math.max(4, 4 + Math.sqrt(node.deg || 0) * 2.1));
+          const sx = (node.x - 520) * zoom + 520 + pan.x;
+          const sy = (node.y - 320) * zoom + 320 + pan.y + (r + 11) * zoom;
+          const labelLen = Math.min(20, (node.title || '').length);
+          const w = Math.max(42, labelLen * 7.2) + 8;
+          const hBox = 16;
+          const box = { x1: sx - w / 2, x2: sx + w / 2, y1: sy - hBox / 2, y2: sy + hBox / 2 };
+
+          if (!isFocus) {
+            let collides = false;
+            for (const other of boxes) {
+              if (box.x1 < other.x2 && box.x2 > other.x1 && box.y1 < other.y2 && box.y2 > other.y1) {
+                collides = true;
+                break;
+              }
+            }
+            if (collides) continue;
+          }
+          chosen.add(node.id);
+          boxes.push(box);
+        }
+        return chosen;
+      }, [layout.positions, zoom, pan.x, pan.y, focusId, neighborMap]);
+
+      const modeLabel = graphMode === 'local' ? t('graphModeLocal')
+        : graphMode === 'cluster' ? t('graphModeCluster')
+          : t('graphModeGlobal');
+
+      return h('div', { className: 'weknora-graph-wrap' },
         loading
           ? h('div', { className: 'weknora-wb-empty' }, h(PendingStatus, { t, labelKey: 'pendingDocs' }))
           : layout.positions.length === 0
             ? h('div', { className: 'weknora-wb-empty' }, h('p', null, errorMsg || t('graphEmpty')))
-            : h('div', { className: `weknora-graph-layout${selectedNode ? '' : ' no-inspector'}` },
+            : h('div', { className: 'weknora-graph-layout' },
               h('div', {
                 className: 'weknora-graph-stage',
                 onWheel: e => {
                   e.preventDefault();
-                  setZoom(z => Math.max(0.35, Math.min(2.6, +(z + (e.deltaY < 0 ? 0.12 : -0.12)).toFixed(2))));
+                  setZoom(z => Math.max(0.3, Math.min(2.8, +(z + (e.deltaY < 0 ? 0.14 : -0.14)).toFixed(2))));
                 },
                 onMouseDown: e => {
-                  if (e.target.closest?.('[data-node-id]')) return;
+                  if (e.target.closest?.('[data-node-id], .weknora-graph-topbar, .weknora-graph-zoom, .weknora-graph-bottom')) return;
                   dragRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
                 },
                 onMouseMove: e => {
@@ -2895,8 +3512,75 @@ window.__ModuleLoader__.load({
                 onMouseUp: () => { dragRef.current = null; },
                 onMouseLeave: () => { dragRef.current = null; },
               },
-              h('svg', { className: 'weknora-graph-svg', viewBox: '0 0 920 560' },
-                h('g', { transform: `translate(${pan.x} ${pan.y}) translate(460 280) scale(${zoom}) translate(-460 -280)` },
+              /* Floating Top Toolbar */
+              h('div', { className: 'weknora-graph-topbar' },
+                h('div', { className: 'weknora-graph-bar-group' },
+                  h('div', { className: 'weknora-input-icon-left', style: { width: '190px' } },
+                    h(WkIcon, { name: 'search', size: 13 }),
+                    h('input', {
+                      className: 'weknora-wb-search-input',
+                      style: { blockSize: '28px', border: 0, background: 'transparent' },
+                      type: 'search',
+                      value: queryText,
+                      placeholder: t('graphSearchPlaceholder'),
+                      onChange: e => setQueryText(e.target.value),
+                      onKeyDown: e => { if (e.key === 'Enter' && queryText.trim()) runEntitySearch(); },
+                    }),
+                  ),
+                  h('div', { style: { width: '1px', height: '16px', background: 'var(--wk-border)' } }),
+                  h('div', { className: 'weknora-menu-anchor', ref: modeMenuRef },
+                    h('button', {
+                      type: 'button',
+                      className: 'weknora-button weknora-button-ghost weknora-button-sm',
+                      'aria-expanded': modeMenuOpen,
+                      onClick: () => setModeMenuOpen(v => !v),
+                    }, modeLabel, h(WkIcon, { name: 'chevron-down', size: 13 })),
+                    modeMenuOpen && h('div', { className: 'weknora-dropdown', style: { minInlineSize: '150px' }, role: 'menu' },
+                      [
+                        ['global', t('graphModeGlobal')],
+                        ['local', t('graphModeLocal')],
+                        ['cluster', t('graphModeCluster')],
+                      ].map(([mKey, mLabel]) => h('button', {
+                        key: mKey, type: 'button', role: 'menuitem',
+                        className: `weknora-dropdown-item${graphMode === mKey ? ' is-active' : ''}`,
+                        onClick: () => { setGraphMode(mKey); setModeMenuOpen(false); },
+                      }, h('span', null, mLabel), graphMode === mKey && h(WkIcon, { name: 'check', size: 13 }))),
+                    ),
+                  ),
+                  graphMode === 'local' && h('div', { className: 'weknora-actions', style: { gap: '2px' } },
+                    [[1, t('graphHop1')], [2, t('graphHop2')], [3, t('graphHop3')]].map(([hop, label]) => h('button', {
+                      key: hop, type: 'button',
+                      className: `weknora-button weknora-button-sm${localHops === hop ? '' : ' weknora-button-ghost'}`,
+                      style: localHops === hop ? { color: '#22c55e', background: 'var(--wk-accent-bg)', borderColor: 'transparent' } : undefined,
+                      onClick: () => setLocalHops(hop),
+                    }, label)),
+                  ),
+                  h('button', {
+                    type: 'button',
+                    className: 'weknora-button weknora-button-ghost weknora-button-sm',
+                    onClick: () => { setZoom(0.85); setPan({ x: 0, y: 0 }); setQueryText(''); setHiddenTypes(new Set()); setGraphMode('global'); loadWikiGraph(); },
+                  }, t('graphReset')),
+                ),
+              ),
+
+              /* Main SVG Canvas */
+              h('svg', { className: 'weknora-graph-svg', viewBox: '0 0 1040 640' },
+                h('g', { transform: `translate(${pan.x} ${pan.y}) translate(520 320) scale(${zoom}) translate(-520 -320)` },
+                  /* Cluster halos in cluster mode */
+                  graphMode === 'cluster' && layout.clusters.map(cl => h('g', { key: cl.label },
+                    h('circle', {
+                      cx: cl.x, cy: cl.y, r: cl.r,
+                      fill: 'rgba(148, 163, 184, 0.05)',
+                      stroke: 'rgba(148, 163, 184, 0.16)',
+                      strokeDasharray: '4 4',
+                    }),
+                    h('text', {
+                      x: cl.x, y: cl.y - cl.r - 8,
+                      textAnchor: 'middle', fill: '#A1A1AA', fontSize: 12 / Math.max(0.7, Math.sqrt(zoom)), fontWeight: 600,
+                      className: 'weknora-graph-label',
+                    }, `${cl.label} (${cl.count})`),
+                  )),
+                  /* Edges */
                   layout.edges.map((edge, idx) => {
                     const a = nodeById.get(edge.source);
                     const b = nodeById.get(edge.target);
@@ -2906,23 +3590,25 @@ window.__ModuleLoader__.load({
                     return h('line', {
                       key: idx,
                       x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-                      stroke: highlighted ? '#22c55e' : 'currentColor',
-                      strokeOpacity: dimmed ? 0.06 : (highlighted ? 0.75 : 0.22),
-                      strokeWidth: highlighted ? 1.8 : 1,
+                      stroke: highlighted ? '#4ADE80' : '#94A3B8',
+                      strokeOpacity: dimmed ? 0.04 : (highlighted ? 0.72 : 0.12),
+                      strokeWidth: highlighted ? 1.6 / Math.sqrt(zoom) : 0.9 / Math.sqrt(zoom),
                     });
                   }),
+                  /* Nodes */
                   layout.positions.map(node => {
-                    const deg = neighborMap.get(node.id)?.size ?? node.linkCount ?? 0;
-                    const r = Math.min(16, Math.max(5.5, 5.5 + Math.sqrt(deg) * 2.2));
+                    const deg = node.deg ?? neighborMap.get(node.id)?.size ?? 0;
+                    const r = Math.min(16, Math.max(4, 4 + Math.sqrt(deg) * 2.1));
                     const isFocused = focusId === node.id;
-                    const isNeighbor = focusId && neighborMap.get(focusId)?.has(node.id);
-                    const dimmed = focusId && !isFocused && !isNeighbor;
-                    const showLabel = isFocused || isNeighbor || layout.positions.length <= 45 || deg >= 4;
+                    const isNeighbor = Boolean(focusId && neighborMap.get(focusId)?.has(node.id));
+                    const dimmed = Boolean(focusId && !isFocused && !isNeighbor);
+                    const showLabel = visibleLabelIds.has(node.id);
+                    const displayTitle = isFocused ? node.title : (node.title.length > 20 ? `${node.title.slice(0, 20)}…` : node.title);
                     return h('g', {
                       key: node.id,
                       'data-node-id': node.id,
                       transform: `translate(${node.x} ${node.y})`,
-                      style: { cursor: 'pointer', opacity: dimmed ? 0.22 : 1 },
+                      style: { cursor: 'pointer', opacity: dimmed ? 0.15 : 1, transition: 'opacity 150ms ease-out' },
                       onMouseEnter: () => setHoveredId(node.id),
                       onMouseLeave: () => setHoveredId(''),
                       onClick: () => setSelectedId(node.id),
@@ -2930,66 +3616,102 @@ window.__ModuleLoader__.load({
                     h('circle', {
                       r,
                       fill: graphNodeColor(node.pageType),
-                      stroke: isFocused ? '#fff' : 'none',
-                      strokeWidth: isFocused ? 2 : 0,
+                      stroke: isFocused ? '#F2F2F3' : 'rgba(22,22,24,0.65)',
+                      strokeWidth: isFocused ? 2.2 / Math.sqrt(zoom) : 1 / Math.sqrt(zoom),
                     }),
                     showLabel && h('text', {
-                      y: r + 12,
+                      y: r + 11 / Math.sqrt(zoom),
                       textAnchor: 'middle',
-                      fill: 'currentColor',
-                      fontSize: isFocused ? 12 : 10.5,
+                      fill: isFocused ? '#F2F2F3' : '#D4D4D8',
+                      fontSize: (isFocused ? 12 : 10.5) / Math.max(0.65, Math.sqrt(zoom)),
                       fontWeight: isFocused ? 600 : 400,
-                    }, node.title.length > 22 ? `${node.title.slice(0, 22)}…` : node.title));
+                      className: 'weknora-graph-label',
+                    }, displayTitle));
                   }),
                 ),
               ),
-              h('div', { className: 'weknora-graph-legend' },
-                [['index', '#22c55e', t('wikiIndex')], ['summary', '#3b82f6', t('wikiSummary')], ['entity', '#14b8a6', 'Entity'], ['concept', '#a855f7', 'Concept']].map(([k, color, label]) => {
-                  const off = hiddenTypes.has(k);
-                  return h('button', {
-                    key: k, type: 'button',
-                    className: `weknora-graph-legend-btn${off ? ' is-off' : ''}`,
-                    'aria-pressed': !off,
-                    onClick: () => setHiddenTypes(prev => {
-                      const next = new Set(prev);
-                      if (next.has(k)) next.delete(k);
-                      else next.add(k);
-                      return next;
-                    }),
-                  }, h('span', { className: 'weknora-wb-dot', style: { background: color } }), label);
-                }),
-              )),
-              selectedNode && h('aside', { className: 'weknora-graph-inspector' },
-                h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
-                  h('strong', null, selectedNode.title),
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => setSelectedId('') }, t('close')),
+
+              /* Floating Zoom Controls */
+              h('div', { className: 'weknora-graph-zoom' },
+                h('button', {
+                  type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                  title: '+', onClick: () => setZoom(z => Math.min(2.8, +(z + 0.22).toFixed(2))),
+                }, h(WkIcon, { name: 'plus', size: 14 })),
+                h('button', {
+                  type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                  title: '−', onClick: () => setZoom(z => Math.max(0.3, +(z - 0.22).toFixed(2))),
+                }, '−'),
+                h('button', {
+                  type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                  title: t('graphLayout'), onClick: fitView,
+                }, h(WkIcon, { name: 'fit', size: 14 })),
+              ),
+
+              /* Floating Bottom Legend & Stats */
+              h('div', { className: 'weknora-graph-bottom' },
+                h('div', { className: 'weknora-graph-legend' },
+                  [
+                    ['index', '#4ADE80', t('wikiIndex')],
+                    ['summary', '#60A5FA', t('wikiSummary')],
+                    ['concept', '#A78BFA', t('wikiConcept')],
+                    ['entity', '#FBBF24', t('wikiEntity')],
+                  ].map(([k, color, label]) => {
+                    const off = hiddenTypes.has(k);
+                    return h('button', {
+                      key: k, type: 'button',
+                      className: `weknora-graph-legend-btn${off ? ' is-off' : ''}`,
+                      'aria-pressed': !off,
+                      onClick: () => setHiddenTypes(prev => {
+                        const next = new Set(prev);
+                        if (next.has(k)) next.delete(k);
+                        else next.add(k);
+                        return next;
+                      }),
+                    }, h('span', { className: 'weknora-wb-dot', style: { background: color } }), label);
+                  }),
                 ),
-                h('div', { className: 'weknora-row' },
-                  selectedNode.pageType && h('span', { className: 'weknora-badge' }, selectedNode.pageType),
+                h('div', { className: 'weknora-graph-stats' },
+                  `${layout.positions.length} ${t('graphNodes')} · ${layout.edges.length} ${t('graphEdges')}`),
+              )),
+
+              /* Right Node Details Drawer */
+              selectedNode && h('aside', { className: 'weknora-graph-inspector' },
+                h('div', { className: 'weknora-row', style: { justifyContent: 'space-between', alignItems: 'flex-start' } },
+                  h('strong', { style: { fontSize: '14.5px', lineHeight: 1.35 } }, selectedNode.title),
+                  h('button', {
+                    type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                    title: t('close'), onClick: () => setSelectedId(''),
+                  }, h(WkIcon, { name: 'x', size: 14 })),
+                ),
+                h('div', { className: 'weknora-row', style: { gap: '6px' } },
+                  selectedNode.pageType && h('span', { className: 'weknora-badge' },
+                    h('span', { className: 'weknora-wb-dot', style: { background: graphNodeColor(selectedNode.pageType) } }),
+                    translateWikiType(selectedNode.pageType, t)),
                   selectedNode.group && h('span', { className: 'weknora-badge' }, selectedNode.group),
                 ),
-                selectedNode.slug && h('button', {
-                  type: 'button', className: 'weknora-button weknora-btn-primary',
-                  onClick: () => onOpenWikiSlug(selectedNode.slug),
-                }, t('graphOpenWiki')),
-                onAskCopy && h('button', {
-                  type: 'button', className: 'weknora-button',
-                  onClick: () => onAskCopy(selectedNode.title || selectedNode.slug),
-                }, t('wbCopyAsk')),
-                h('div', { className: 'weknora-actions' },
-                  [[0, t('graphHopAll')], [1, t('graphHop1')], [2, t('graphHop2')]].map(([hop, label]) => h('button', {
-                    key: hop, type: 'button',
-                    className: 'weknora-button weknora-button-sm',
-                    'aria-pressed': hopLimit === hop,
-                    onClick: () => setHopLimit(hop),
-                  }, label))),
-                selectedNeighbors.length > 0 && h('div', { className: 'weknora-field' },
+                h('div', { style: { display: 'grid', gap: '6px' } },
+                  selectedNode.slug && h('button', {
+                    type: 'button', className: 'weknora-button weknora-btn-primary',
+                    onClick: () => onOpenWikiSlug(selectedNode.slug),
+                  }, t('graphOpenWiki')),
+                  h('button', {
+                    type: 'button', className: 'weknora-button',
+                    onClick: () => { setGraphMode('local'); setLocalHops(2); },
+                  }, t('graphExpandLocal')),
+                  onAskCopy && h('button', {
+                    type: 'button', className: 'weknora-button',
+                    onClick: () => onAskCopy(selectedNode.title || selectedNode.slug),
+                  }, h(WkIcon, { name: 'copy', size: 13 }), t('wbCopyAsk')),
+                ),
+                selectedNeighbors.length > 0 && h('div', { className: 'weknora-field', style: { flex: 1, minBlockSize: 0, display: 'flex', flexDirection: 'column' } },
                   h('span', { className: 'weknora-caption' }, `${t('graphNeighbors')} (${selectedNeighbors.length})`),
                   h('div', { className: 'weknora-wiki-tree' },
                     selectedNeighbors.map(nb => h('button', {
-                      key: nb.id, type: 'button', className: 'weknora-wiki-item',
+                      key: nb.id, type: 'button', className: 'weknora-wiki-item', title: nb.title,
                       onClick: () => setSelectedId(nb.id),
-                    }, h('span', { className: 'weknora-wiki-item-label' }, nb.title)))),
+                    },
+                    h('span', { className: 'weknora-wb-dot', style: { background: graphNodeColor(nb.pageType) } }),
+                    h('span', { className: 'weknora-wiki-item-label' }, nb.title)))),
                 ),
               ),
             ),
@@ -3031,10 +3753,22 @@ window.__ModuleLoader__.load({
       const [dragging, setDragging] = useState(false);
       const [wbActions, setWbActions] = useState({ ...DEFAULT_WORKBENCH_ACTIONS });
       const [wbNotice, setWbNotice] = useState('');
-      const [treeOpen, setTreeOpen] = useState(true);
-      const [kbTreeQuery, setKbTreeQuery] = useState('');
-      const [groupByPrefix, setGroupByPrefix] = useState(true);
-      const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
+      const [sidebarOpen, setSidebarOpen] = useState(true);
+      const [focusMode, setFocusMode] = useState(false);
+      const [listWidth, setListWidth] = useState(304);
+      const [resizingList, setResizingList] = useState(false);
+      const [kbMenuOpen, setKbMenuOpen] = useState(false);
+      const [kbMenuQuery, setKbMenuQuery] = useState('');
+      const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+      const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+      const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'processing' | 'failed'
+      const [batchMode, setBatchMode] = useState(false);
+      const kbMenuRef = useRef(null);
+      const filterMenuRef = useRef(null);
+      const moreMenuRef = useRef(null);
+      useDismiss(kbMenuRef, kbMenuOpen, () => setKbMenuOpen(false));
+      useDismiss(filterMenuRef, filterMenuOpen, () => setFilterMenuOpen(false));
+      useDismiss(moreMenuRef, moreMenuOpen, () => setMoreMenuOpen(false));
 
       // Form states
       const [newKbName, setNewKbName] = useState('');
@@ -3052,9 +3786,64 @@ window.__ModuleLoader__.load({
       const [chunks, setChunks] = useState([]);
       const [chunksTotal, setChunksTotal] = useState(0);
       const [chunksPage, setChunksPage] = useState(1);
-      const [previewMode, setPreviewMode] = useState('full'); // 'full' | 'chunks'
+      const [previewMode, setPreviewMode] = useState('origin'); // 'origin' | 'chunks' | 'info'
       const [loadingChunks, setLoadingChunks] = useState(false);
+      const [originPreview, setOriginPreview] = useState({ docId: '', kind: 'markdown', html: '', blobUrl: '', loading: false, fallback: false });
       const [previewImage, setPreviewImage] = useState(null);
+
+      // Load rich original preview for HTML / PDF documents
+      useEffect(() => {
+        let alive = true;
+        let objectUrl = '';
+        if (!chunksDoc || isFaq || chunksDoc.type === 'faq' || chunksDoc.type === 'url') {
+          setOriginPreview({ docId: chunksDoc?.id || '', kind: 'markdown', html: '', blobUrl: '', loading: false, fallback: false });
+          return () => {};
+        }
+        const ext = getDocExt(chunksDoc);
+        if (ext !== 'html' && ext !== 'htm' && ext !== 'pdf') {
+          setOriginPreview({ docId: chunksDoc.id, kind: 'markdown', html: '', blobUrl: '', loading: false, fallback: false });
+          return () => {};
+        }
+        setOriginPreview({ docId: chunksDoc.id, kind: ext === 'pdf' ? 'pdf' : 'html', html: '', blobUrl: '', loading: true, fallback: false });
+        fetch(`api/weknora-visual/workbench?action=download&knowledgeId=${encodeURIComponent(chunksDoc.id)}`, { credentials: 'same-origin' })
+          .then(async res => {
+            if (!res.ok) throw new Error('download failed');
+            if (ext === 'pdf') {
+              const buf = await res.arrayBuffer();
+              if (!alive) return;
+              objectUrl = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+              setOriginPreview({ docId: chunksDoc.id, kind: 'pdf', html: '', blobUrl: objectUrl, loading: false, fallback: false });
+            } else {
+              const html = await res.text();
+              if (!alive) return;
+              setOriginPreview({ docId: chunksDoc.id, kind: 'html', html, blobUrl: '', loading: false, fallback: false });
+            }
+          })
+          .catch(() => {
+            if (alive) setOriginPreview({ docId: chunksDoc.id, kind: 'markdown', html: '', blobUrl: '', loading: false, fallback: true });
+          });
+        return () => {
+          alive = false;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+      }, [chunksDoc?.id, isFaq]);
+
+      function startResizeList(e) {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = listWidth;
+        setResizingList(true);
+        const onMove = (ev) => {
+          setListWidth(Math.max(220, Math.min(480, startW + (ev.clientX - startX))));
+        };
+        const onUp = () => {
+          setResizingList(false);
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      }
 
       const tagMap = useMemo(() => new Map(tags.map(tag => [tag.id, tag.name])), [tags]);
       const activeKb = useMemo(() => kbs.find(kb => kb.id === selectedKbId) || kbs[0] || null, [kbs, selectedKbId]);
@@ -3552,212 +4341,178 @@ window.__ModuleLoader__.load({
       const mergedPreviewText = useMemo(() => chunks.map(c => c.content || '').filter(Boolean).join('\n\n'), [chunks]);
       const mergedPreviewImages = useMemo(() => chunks.flatMap(c => Array.isArray(c.images) ? c.images : []), [chunks]);
 
-      const filteredTreeKbs = useMemo(() => {
-        const q = kbTreeQuery.trim().toLowerCase();
+      const filteredMenuKbs = useMemo(() => {
+        const q = kbMenuQuery.trim().toLowerCase();
         if (!q) return kbs;
         return kbs.filter(kb => (kb.name || '').toLowerCase().includes(q) || (kb.id || '').toLowerCase().includes(q));
-      }, [kbs, kbTreeQuery]);
+      }, [kbs, kbMenuQuery]);
 
-      const kbTreeStructure = useMemo(() => {
-        if (!groupByPrefix || kbTreeQuery.trim()) {
-          return { groups: [], standalone: filteredTreeKbs };
+      const docStatusCounts = useMemo(() => {
+        let proc = 0;
+        let err = 0;
+        for (const d of docs) {
+          const st = d.parseStatus;
+          if (st === 'failed' || st === 'error') err++;
+          else if (st && st !== 'completed' && st !== 'enabled' && st !== 'disabled') proc++;
         }
-        const byPrefix = new Map();
-        const order = [];
-        for (const kb of filteredTreeKbs) {
-          const name = kb.name || kb.id || '';
-          const match = /^([A-Za-z0-9\u4e00-\u9fa5]{2,12})[-_/](.+)$/u.exec(name);
-          const prefixKey = match ? match[1] : '';
-          if (prefixKey) {
-            if (!byPrefix.has(prefixKey)) {
-              byPrefix.set(prefixKey, []);
-              order.push(prefixKey);
-            }
-            byPrefix.get(prefixKey).push(kb);
-          } else {
-            if (!byPrefix.has('__solo__')) byPrefix.set('__solo__', []);
-            byPrefix.get('__solo__').push(kb);
-          }
-        }
-        const groups = [];
-        const standalone = [];
-        for (const key of order) {
-          const items = byPrefix.get(key) || [];
-          if (items.length >= 2) groups.push({ key, items });
-          else standalone.push(...items);
-        }
-        standalone.push(...(byPrefix.get('__solo__') || []));
-        return { groups, standalone };
-      }, [filteredTreeKbs, groupByPrefix, kbTreeQuery]);
+        return { all: docs.length, proc, err };
+      }, [docs]);
 
-      function selectTreeKb(kbId) {
-        if (kbId !== selectedKbId) {
-          setSelectedTagId('');
-          setSelectedKbId(kbId);
-        } else if (selectedTagId) {
-          setSelectedTagId('');
-        }
-      }
-
-      function toggleTreeGroup(groupKey) {
-        setCollapsedGroups(prev => {
-          const next = new Set(prev);
-          if (next.has(groupKey)) next.delete(groupKey);
-          else next.add(groupKey);
-          return next;
+      const visibleDocs = useMemo(() => {
+        if (statusFilter === 'all') return docs;
+        return docs.filter(d => {
+          const st = d.parseStatus;
+          if (statusFilter === 'failed') return st === 'failed' || st === 'error';
+          return Boolean(st && st !== 'completed' && st !== 'enabled' && st !== 'failed' && st !== 'error' && st !== 'disabled');
         });
-      }
-
-      function renderKbTreeNode(kb) {
-        const isCurrent = activeKb?.id === kb.id;
-        const showTagBranch = isCurrent && wbTab === 'docs' && !isFaq && tags.length > 0;
-        return h('div', { key: kb.id, className: 'weknora-wb-tree-group' },
-          h('button', {
-            type: 'button',
-            className: `weknora-wb-tree-node${isCurrent ? ' is-active' : ''}`,
-            title: kb.name || kb.id,
-            onClick: () => selectTreeKb(kb.id),
-          },
-          h('svg', {
-            width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-            strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', style: { flex: 'none', opacity: isCurrent ? 1 : 0.72 },
-          }, h('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z' })),
-          h('span', { className: 'weknora-wb-tree-label' }, kb.name || kb.id),
-          kb.type === 'faq' && h('span', { className: 'weknora-badge', style: { fontSize: '10px', padding: '0 4px' } }, 'FAQ'),
-          kb.knowledgeCount !== undefined && h('span', { className: 'weknora-wb-tree-count' }, kb.knowledgeCount)),
-          showTagBranch && h('div', { className: 'weknora-wb-tree-tags' },
-            h('button', {
-              type: 'button',
-              className: `weknora-wb-tree-tag${selectedTagId === '' ? ' is-active' : ''}`,
-              onClick: () => setSelectedTagId(''),
-            }, h('span', { className: 'weknora-wb-tree-label' }, t('wbTreeAllDocs'))),
-            tags.map(tag => h('button', {
-              key: tag.id,
-              type: 'button',
-              className: `weknora-wb-tree-tag${selectedTagId === tag.id ? ' is-active' : ''}`,
-              title: tag.name,
-              onClick: () => setSelectedTagId(tag.id),
-            }, h('span', { className: 'weknora-wb-tree-label' }, `# ${tag.name}`))),
-          ),
-        );
-      }
+      }, [docs, statusFilter]);
 
       const showBatchCol = !isFaq && (wbActions.delete || (wbActions.manageTags && tags.length > 0));
       const activeTagLabel = selectedTagId ? (tagMap.get(selectedTagId) || selectedTagId) : '';
+      const isRichOrigin = previewMode === 'origin' && !originPreview.loading && (originPreview.kind === 'html' || originPreview.kind === 'pdf') && !originPreview.fallback;
 
       return h(ImageViewer.Provider, { value: setPreviewImage }, h('div', { className: 'weknora-wb' },
         h('header', { className: 'weknora-wb-topbar' },
-          h('div', { className: 'weknora-wb-crumb' },
-            h('button', {
+          h('div', { className: 'weknora-wb-top-left' },
+            wbTab !== 'graph' && h('button', {
               type: 'button',
-              className: 'weknora-button weknora-button-sm',
-              title: t('wbTreeToggle'),
-              'aria-label': t('wbTreeToggle'),
-              'aria-pressed': treeOpen,
-              onClick: () => setTreeOpen(v => !v),
-              style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 6px' },
-            }, h('svg', {
-              width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-              strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
-            }, h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }), h('path', { d: 'M9 4v16' }))),
-            h(PanelIcon),
-            h('span', null, t('wbBreadcrumb')),
-            activeKb && h(Fragment, null,
-              h('span', { className: 'weknora-caption' }, '›'),
-              h('span', { className: 'weknora-wb-crumb-name', title: activeKb.name }, activeKb.name),
-              activeTagLabel && h(Fragment, null,
-                h('span', { className: 'weknora-caption' }, '›'),
-                h('span', { className: 'weknora-badge' }, `# ${activeTagLabel}`),
+              className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+              title: t('wbSidebarToggle'),
+              'aria-label': t('wbSidebarToggle'),
+              'aria-pressed': sidebarOpen && !focusMode,
+              onClick: () => {
+                if (focusMode) { setFocusMode(false); setSidebarOpen(true); }
+                else setSidebarOpen(v => !v);
+              },
+            }, h(WkIcon, { name: 'sidebar', size: 15 })),
+            h('div', { className: 'weknora-menu-anchor', ref: kbMenuRef },
+              h('button', {
+                type: 'button',
+                className: 'weknora-kb-switcher',
+                title: t('wbKbSwitch'),
+                'aria-expanded': kbMenuOpen,
+                onClick: () => setKbMenuOpen(v => !v),
+              },
+                h(PanelIcon),
+                h('span', { className: 'weknora-kb-switcher-name' }, activeKb?.name || t('wbBreadcrumb')),
+                h(WkIcon, { name: 'chevron-down', size: 14, style: { opacity: 0.65 } }),
               ),
-              h('div', { className: 'weknora-wb-navtabs', role: 'tablist' },
-                h('button', {
-                  type: 'button', role: 'tab', 'aria-selected': wbTab === 'docs',
-                  className: `weknora-wb-navtab${wbTab === 'docs' ? ' is-active' : ''}`,
-                  onClick: () => setWbTab('docs'),
-                }, t('wbTabDocs')),
-                h('button', {
-                  type: 'button', role: 'tab', 'aria-selected': wbTab === 'wiki',
-                  className: `weknora-wb-navtab${wbTab === 'wiki' ? ' is-active' : ''}`,
-                  onClick: () => setWbTab('wiki'),
-                }, t('wbTabWiki')),
-                h('button', {
-                  type: 'button', role: 'tab', 'aria-selected': wbTab === 'graph',
-                  className: `weknora-wb-navtab${wbTab === 'graph' ? ' is-active' : ''}`,
-                  onClick: () => setWbTab('graph'),
-                }, t('wbTabGraph')),
+              kbMenuOpen && h('div', { className: 'weknora-dropdown', role: 'menu' },
+                kbs.length > 3 && h('div', { className: 'weknora-input-icon-left', style: { marginBottom: '2px' } },
+                  h(WkIcon, { name: 'search', size: 13 }),
+                  h('input', {
+                    type: 'search',
+                    className: 'weknora-wb-search-input',
+                    value: kbMenuQuery,
+                    placeholder: t('wbKbSearch'),
+                    autoFocus: true,
+                    onChange: e => setKbMenuQuery(e.target.value),
+                  }),
+                ),
+                h('div', { className: 'weknora-dropdown-list' },
+                  loadingKbs && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('pendingKbs')),
+                  !loadingKbs && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('wbNotConfigured')),
+                  !loadingKbs && kbs.length > 0 && filteredMenuKbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('wbTreeEmpty')),
+                  filteredMenuKbs.map(kb => {
+                    const isCur = activeKb?.id === kb.id;
+                    return h('button', {
+                      key: kb.id,
+                      type: 'button',
+                      role: 'menuitem',
+                      className: `weknora-dropdown-item${isCur ? ' is-active' : ''}`,
+                      onClick: () => {
+                        setSelectedTagId('');
+                        setSelectedKbId(kb.id);
+                        setKbMenuOpen(false);
+                        setKbMenuQuery('');
+                      },
+                    },
+                      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 } }, kb.name || kb.id),
+                      kb.type === 'faq' && h('span', { className: 'weknora-badge', style: { fontSize: '10px', padding: '0 4px' } }, 'FAQ'),
+                      typeof kb.knowledgeCount === 'number' && h('span', { className: 'weknora-wb-count-pill' }, kb.knowledgeCount),
+                      isCur && h(WkIcon, { name: 'check', size: 14 }),
+                    );
+                  }),
+                ),
+                wbActions.createKb && h(Fragment, null,
+                  h('div', { className: 'weknora-dropdown-sep' }),
+                  h('button', {
+                    type: 'button',
+                    role: 'menuitem',
+                    className: 'weknora-dropdown-item',
+                    onClick: () => {
+                      setKbMenuOpen(false);
+                      setShowNewKb(true);
+                      setShowAddDoc(false);
+                      setShowTagMgr(false);
+                      setWbTab('docs');
+                    },
+                  },
+                    h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(WkIcon, { name: 'plus', size: 14 }), t('wbNewKb').replace(/^\+\s*/, '')),
+                  ),
+                ),
               ),
+            ),
+            activeKb && h('div', { className: 'weknora-wb-navtabs', role: 'tablist' },
+              h('button', {
+                type: 'button', role: 'tab', 'aria-selected': wbTab === 'docs',
+                className: `weknora-wb-navtab${wbTab === 'docs' ? ' is-active' : ''}`,
+                onClick: () => setWbTab('docs'),
+              }, t('wbTabDocs')),
+              h('button', {
+                type: 'button', role: 'tab', 'aria-selected': wbTab === 'wiki',
+                className: `weknora-wb-navtab${wbTab === 'wiki' ? ' is-active' : ''}`,
+                onClick: () => setWbTab('wiki'),
+              }, t('wbTabWiki')),
+              h('button', {
+                type: 'button', role: 'tab', 'aria-selected': wbTab === 'graph',
+                className: `weknora-wb-navtab${wbTab === 'graph' ? ' is-active' : ''}`,
+                onClick: () => setWbTab('graph'),
+              }, t('wbTabGraph')),
             ),
           ),
           wbNotice && h('div', { className: 'weknora-wb-notice', role: 'status', title: wbNotice },
             h('svg', {
-              width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+              width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
               strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
             }, h('path', { d: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' }), h('path', { d: 'M13.73 21a2 2 0 0 1-3.46 0' })),
             h('span', { className: 'weknora-wb-notice-text' }, wbNotice),
           ),
-          h('div', { className: 'weknora-row' },
+          h('div', { className: 'weknora-wb-top-right' },
             hasProcessingDocs && wbTab === 'docs' && h('span', { className: 'weknora-badge weknora-badge-ok' }, t('wbAutoPolling')),
-            toastMsg && h('span', { className: 'weknora-ok', role: 'status', style: { fontSize: '12.5px' } }, toastMsg),
-            wbActions.createKb && h('button', {
-              type: 'button', className: 'weknora-button weknora-button-sm',
-              onClick: () => { setShowNewKb(v => !v); setShowAddDoc(false); setShowTagMgr(false); setWbTab('docs'); },
-            }, t('wbNewKb')),
+            toastMsg && h('span', { className: 'weknora-ok', role: 'status', style: { fontSize: '12px' } }, toastMsg),
+            wbTab !== 'graph' && h('button', {
+              type: 'button',
+              className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+              title: focusMode ? t('wbExitFocus') : t('wbFocusMode'),
+              'aria-pressed': focusMode,
+              onClick: () => setFocusMode(v => !v),
+            }, h(WkIcon, { name: focusMode ? 'minimize' : 'maximize', size: 15 })),
             h('button', {
-              type: 'button', className: 'weknora-button weknora-button-sm', disabled: loadingKbs || loadingDocs,
+              type: 'button',
+              className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+              title: t('wbRefresh'),
+              disabled: loadingKbs || loadingDocs,
               onClick: () => { loadKbs(selectedKbId); if (selectedKbId && wbTab === 'docs') loadDocs(selectedKbId, keyword, selectedTagId, docsPage); },
-            }, t('wbRefresh')),
+            }, h(WkIcon, { name: 'refresh', size: 15 })),
           ),
         ),
         h('div', { className: 'weknora-wb-shell' },
-          treeOpen && h('aside', { className: 'weknora-wb-tree-pane', 'aria-label': t('wbBreadcrumb') },
-            h('div', { className: 'weknora-wb-tree-head' },
-              h('input', {
-                type: 'search',
-                className: 'weknora-wb-tree-search',
-                value: kbTreeQuery,
-                placeholder: t('wbTreeSearch'),
-                onChange: e => setKbTreeQuery(e.target.value),
-              }),
-              kbs.length > 2 && h('button', {
-                type: 'button',
-                className: 'weknora-button weknora-button-sm',
-                'aria-pressed': groupByPrefix,
-                onClick: () => setGroupByPrefix(v => !v),
-                style: { flex: 'none', padding: '1px 6px', fontSize: '11px' },
-              }, groupByPrefix ? t('wbTreeGroupOn') : t('wbTreeGroupOff')),
-            ),
-            h('div', { className: 'weknora-wb-tree-scroll' },
-              loadingKbs && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('pendingKbs')),
-              !loadingKbs && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('wbNotConfigured')),
-              !loadingKbs && kbs.length > 0 && filteredTreeKbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '8px' } }, t('wbTreeEmpty')),
-              kbTreeStructure.groups.map(group => {
-                const collapsed = collapsedGroups.has(group.key);
-                const totalCount = group.items.reduce((acc, item) => acc + (typeof item.knowledgeCount === 'number' ? item.knowledgeCount : 0), 0);
-                return h('div', { key: group.key, className: 'weknora-wb-tree-group' },
-                  h('button', {
-                    type: 'button',
-                    className: 'weknora-wb-tree-folder',
-                    'aria-expanded': !collapsed,
-                    onClick: () => toggleTreeGroup(group.key),
-                  },
-                  h('svg', {
-                    width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-                    strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round',
-                    style: { flex: 'none', transform: collapsed ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 140ms' },
-                  }, h('path', { d: 'M6 9l6 6 6-6' })),
-                  h('span', { className: 'weknora-wb-tree-label' }, group.key),
-                  h('span', { className: 'weknora-wb-tree-count' }, `${group.items.length}`),
-                  totalCount > 0 && h('span', { className: 'weknora-wb-tree-count', title: `${totalCount} ${t('wbDocsCount')}` }, totalCount)),
-                  !collapsed && h('div', { className: 'weknora-wb-tree-children' },
-                    group.items.map(kb => renderKbTreeNode(kb)),
-                  ),
-                );
-              }),
-              kbTreeStructure.standalone.map(kb => renderKbTreeNode(kb)),
-            ),
-          ),
           wbTab === 'wiki' && activeKb && h('div', { className: 'weknora-wb-main' },
-            h(WikiView, { kbId: activeKb.id, kbName: activeKb.name, initialSlug: wikiTargetSlug, onAskCopy: handleCopyAskPrompt, t }),
+            h(WikiView, {
+              kbId: activeKb.id,
+              kbName: activeKb.name,
+              initialSlug: wikiTargetSlug,
+              sidebarVisible: sidebarOpen && !focusMode,
+              focusMode,
+              onAskCopy: handleCopyAskPrompt,
+              onJumpDoc: docTitle => {
+                setWbTab('docs');
+                setKeyword(docTitle);
+                loadDocs(activeKb.id, docTitle, '', 1);
+              },
+              t,
+            }),
           ),
           wbTab === 'graph' && activeKb && h('div', { className: 'weknora-wb-main' },
             h(GraphView, {
@@ -3768,168 +4523,217 @@ window.__ModuleLoader__.load({
             }),
           ),
           wbTab === 'docs' && h('div', { className: 'weknora-wb-main' },
-            h('section', { className: 'weknora-wb-list-pane' },
-              activeKb && h('div', { className: 'weknora-wb-list-head' },
-                h('div', { className: 'weknora-wb-list-title-row' },
-                  h('div', { className: 'weknora-row', style: { gap: '6px', minInlineSize: 0 } },
-                    h('strong', { style: { fontSize: '13.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeKb.name),
-                    h('span', { className: 'weknora-caption', style: { fontSize: '12px' } }, `${total} ${t('wbDocsCount')}`),
-                    isFaq && h('span', { className: 'weknora-badge' }, 'FAQ'),
-                  ),
-                  h('div', { className: 'weknora-row', style: { gap: '4px', flexWrap: 'nowrap' } },
-                    !isFaq && wbActions.manageTags && h('button', {
-                      type: 'button', className: 'weknora-button weknora-button-sm',
-                      onClick: () => { setShowTagMgr(v => !v); setShowAddDoc(false); setShowNewKb(false); },
-                    }, t('wbManageTags')),
+            sidebarOpen && !focusMode && h(Fragment, null,
+              h('section', { className: 'weknora-wb-list-pane', style: { width: `${listWidth}px` } },
+                activeKb && h('div', { className: 'weknora-wb-list-head' },
+                  h('div', { className: 'weknora-wb-list-title-row' },
+                    h('div', { className: 'weknora-wb-list-title' },
+                      h('span', null, t('wbTabDocs')),
+                      h('span', { className: 'weknora-wb-count-pill' }, total),
+                      isFaq && h('span', { className: 'weknora-badge' }, 'FAQ'),
+                    ),
                     wbActions.addDoc && (isFaq
                       ? h('button', {
                         type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-primary',
                         onClick: () => {
-                          setEditingFaqId('');
-                          setFaqQuestion('');
-                          setFaqAnswer('');
-                          setFaqSimilar('');
-                          setShowFaqForm(v => !v);
-                          setShowNewKb(false);
+                          setEditingFaqId(''); setFaqQuestion(''); setFaqAnswer(''); setFaqSimilar('');
+                          setShowFaqForm(v => !v); setShowNewKb(false);
                         },
-                      }, t('wbAddFaq'))
+                      }, h(WkIcon, { name: 'plus', size: 13 }), t('wbAddFaq').replace(/^\+\s*/, ''))
                       : h('button', {
                         type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-primary',
                         onClick: () => { setShowAddDoc(v => !v); setShowNewKb(false); setShowTagMgr(false); },
-                      }, t('wbAddDoc'))),
+                      }, h(WkIcon, { name: 'plus', size: 13 }), t('wbAddDoc').replace(/^\+\s*/, ''))),
+                  ),
+                  h('div', { className: 'weknora-wb-list-search-row' },
+                    h('div', { className: 'weknora-input-icon-left' },
+                      h(WkIcon, { name: 'search', size: 13 }),
+                      h('input', {
+                        className: 'weknora-wb-search-input',
+                        type: 'search',
+                        value: keyword,
+                        placeholder: t('wbSearchPlaceholder'),
+                        onChange: e => setKeyword(e.target.value),
+                        onKeyDown: e => { if (e.key === 'Enter') { setDocsPage(1); loadDocs(selectedKbId, e.target.value, selectedTagId, 1); } },
+                      }),
+                    ),
+                    !isFaq && h('div', { className: 'weknora-menu-anchor', ref: filterMenuRef },
+                      h('button', {
+                        type: 'button',
+                        className: `weknora-button weknora-button-sm${selectedTagId || batchMode ? '' : ' weknora-button-ghost'}`,
+                        style: selectedTagId ? { color: '#22c55e', borderColor: 'rgba(34,197,94,0.35)' } : undefined,
+                        'aria-expanded': filterMenuOpen,
+                        onClick: () => setFilterMenuOpen(v => !v),
+                      }, h(WkIcon, { name: 'filter', size: 13 }), activeTagLabel || t('wbFilter')),
+                      filterMenuOpen && h('div', { className: 'weknora-dropdown is-right', role: 'menu' },
+                        tags.length > 0 && h(Fragment, null,
+                          h('div', { className: 'weknora-dropdown-label' }, t('wbColTag')),
+                          h('div', { className: 'weknora-dropdown-list' },
+                            h('button', {
+                              type: 'button', role: 'menuitem',
+                              className: `weknora-dropdown-item${selectedTagId === '' ? ' is-active' : ''}`,
+                              onClick: () => { setSelectedTagId(''); setFilterMenuOpen(false); },
+                            }, h('span', null, t('wbTreeAllDocs')), selectedTagId === '' && h(WkIcon, { name: 'check', size: 13 })),
+                            tags.map(tag => h('button', {
+                              key: tag.id, type: 'button', role: 'menuitem',
+                              className: `weknora-dropdown-item${selectedTagId === tag.id ? ' is-active' : ''}`,
+                              onClick: () => { setSelectedTagId(tag.id); setFilterMenuOpen(false); },
+                            }, h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, `# ${tag.name}`), selectedTagId === tag.id && h(WkIcon, { name: 'check', size: 13 }))),
+                          ),
+                          h('div', { className: 'weknora-dropdown-sep' }),
+                        ),
+                        wbActions.manageTags && h('button', {
+                          type: 'button', role: 'menuitem', className: 'weknora-dropdown-item',
+                          onClick: () => { setFilterMenuOpen(false); setShowTagMgr(true); setShowAddDoc(false); setShowNewKb(false); },
+                        }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(WkIcon, { name: 'tag', size: 13 }), t('wbManageTags'))),
+                        showBatchCol && h('button', {
+                          type: 'button', role: 'menuitem', className: `weknora-dropdown-item${batchMode ? ' is-active' : ''}`,
+                          onClick: () => {
+                            setBatchMode(v => {
+                              if (v) setSelectedDocIds(new Set());
+                              return !v;
+                            });
+                            setFilterMenuOpen(false);
+                          },
+                        }, h('span', null, t('wbBatchSelect')), batchMode && h(WkIcon, { name: 'check', size: 13 })),
+                      ),
+                    ),
+                  ),
+                  !isFaq && h('div', { className: 'weknora-wb-status-bar' },
+                    [
+                      ['all', t('wbFilterAll'), docStatusCounts.all],
+                      ['processing', t('wbFilterProc'), docStatusCounts.proc],
+                      ['failed', t('wbFilterErr'), docStatusCounts.err],
+                    ].map(([key, label, cnt]) => h('button', {
+                      key, type: 'button',
+                      className: `weknora-wb-status-pill${statusFilter === key ? ' is-active' : ''}`,
+                      onClick: () => setStatusFilter(key),
+                    }, label, h('span', { style: { opacity: 0.7 } }, cnt))),
                   ),
                 ),
-                h('div', { className: 'weknora-wb-list-search-row' },
-                  showBatchCol && docs.length > 0 && h('input', {
+                showBatchCol && (batchMode || selectedDocIds.size > 0) && h('div', { className: 'weknora-wb-batchbar' },
+                  h('input', {
                     type: 'checkbox',
-                    title: t('wbSelectedCount'),
-                    checked: docs.length > 0 && docs.every(d => selectedDocIds.has(d.id)),
+                    style: { accentColor: '#22c55e', cursor: 'pointer' },
+                    checked: visibleDocs.length > 0 && visibleDocs.every(d => selectedDocIds.has(d.id)),
                     onChange: e => {
-                      if (e.target.checked) setSelectedDocIds(new Set(docs.map(d => d.id).filter(Boolean)));
+                      if (e.target.checked) setSelectedDocIds(new Set(visibleDocs.map(d => d.id).filter(Boolean)));
                       else setSelectedDocIds(new Set());
                     },
                   }),
-                  h('input', {
-                    className: 'weknora-wb-tree-search',
-                    type: 'search',
-                    value: keyword,
-                    placeholder: t('wbSearchPlaceholder'),
-                    onChange: e => setKeyword(e.target.value),
-                    onKeyDown: e => { if (e.key === 'Enter') { setDocsPage(1); loadDocs(selectedKbId, e.target.value, selectedTagId, 1); } },
-                  }),
-                ),
-              ),
-              showBatchCol && selectedDocIds.size > 0 && h('div', {
-                className: 'weknora-wb-batchbar',
-                style: { margin: '6px 8px 2px', padding: '6px 8px', gap: '6px' },
-              },
-                h('strong', { style: { fontSize: '12px' } }, `${selectedDocIds.size} ${t('wbSelectedCount')}`),
-                wbActions.manageTags && tags.length > 0 && h(Fragment, null,
-                  h('select', {
-                    className: 'weknora-wb-select',
-                    style: { padding: '2px 6px', fontSize: '12px', maxInlineSize: '110px' },
-                    value: batchTagId,
-                    onChange: e => setBatchTagId(e.target.value),
-                  },
-                  h('option', { value: '' }, t('wbClearTag')),
-                  ...tags.map(tag => h('option', { key: tag.id, value: tag.id }, tag.name))),
+                  h('strong', { style: { fontSize: '12px' } }, `${selectedDocIds.size} ${t('wbSelectedCount')}`),
+                  selectedDocIds.size > 0 && wbActions.manageTags && tags.length > 0 && h(Fragment, null,
+                    h('select', {
+                      className: 'weknora-wb-select',
+                      style: { maxInlineSize: '100px' },
+                      value: batchTagId,
+                      onChange: e => setBatchTagId(e.target.value),
+                    },
+                    h('option', { value: '' }, t('wbClearTag')),
+                    ...tags.map(tag => h('option', { key: tag.id, value: tag.id }, tag.name))),
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-sm', disabled: submitting,
+                      onClick: () => handleBatchAssignTag(batchTagId),
+                    }, t('wbBatchTag')),
+                  ),
+                  selectedDocIds.size > 0 && wbActions.delete && h('button', {
+                    type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger', disabled: submitting,
+                    onClick: handleBatchDeleteDocs,
+                  }, t('wbBatchDelete')),
                   h('button', {
-                    type: 'button', className: 'weknora-button weknora-button-sm', disabled: submitting,
-                    onClick: () => handleBatchAssignTag(batchTagId),
-                  }, t('wbBatchTag')),
+                    type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-sm',
+                    style: { marginInlineStart: 'auto' },
+                    onClick: () => { setSelectedDocIds(new Set()); setBatchMode(false); },
+                  }, t('wbClearSelection')),
                 ),
-                wbActions.delete && h('button', {
-                  type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger', disabled: submitting,
-                  onClick: handleBatchDeleteDocs,
-                }, t('wbBatchDelete')),
-                h('button', {
-                  type: 'button', className: 'weknora-button weknora-button-sm',
-                  style: { marginInlineStart: 'auto' },
-                  onClick: () => setSelectedDocIds(new Set()),
-                }, t('wbClearSelection')),
+                h('div', {
+                  className: `weknora-wb-doclist${dragging ? ' is-dragging' : ''}${batchMode || selectedDocIds.size > 0 ? ' is-batch' : ''}`,
+                  onDragOver: e => { if (!wbActions.addDoc) return; e.preventDefault(); if (selectedKbId) setDragging(true); },
+                  onDragLeave: e => { if (e.currentTarget === e.target) setDragging(false); },
+                  onDrop: e => {
+                    if (!wbActions.addDoc) return;
+                    e.preventDefault();
+                    setDragging(false);
+                    if (selectedKbId && e.dataTransfer?.files?.length) handleUploadFiles(e.dataTransfer.files);
+                  },
+                },
+                (loadingKbs || loadingDocs) && docs.length === 0
+                  ? h('div', { className: 'weknora-wb-empty' }, h(PendingStatus, { t, labelKey: loadingKbs ? 'pendingKbs' : 'pendingDocs' }))
+                  : !activeKb
+                    ? h('div', { className: 'weknora-wb-empty' }, h('p', null, errorMsg || t('wbNotConfigured')))
+                    : visibleDocs.length === 0
+                      ? h('div', { className: 'weknora-wb-empty', style: { padding: '28px 14px' } },
+                        h('p', { style: { fontSize: '12.5px' } }, t('wbEmptyState')),
+                        wbActions.addDoc && statusFilter === 'all' && h('button', { type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-primary', onClick: () => setShowAddDoc(true) }, t('wbAddDoc')))
+                      : visibleDocs.map((doc, idx) => {
+                        const sizeStr = formatFileSize(doc.fileSize);
+                        const timeStr = formatShortTime(doc.createdAt || doc.updatedAt);
+                        const tagLabel = doc.tagId ? (tagMap.get(doc.tagId) || doc.tagId) : '';
+                        const isChecked = selectedDocIds.has(doc.id);
+                        const isActive = chunksDoc?.id === doc.id;
+                        const fullTitle = doc.title || doc.fileName || t('source');
+                        return h('div', {
+                          key: doc.id || idx,
+                          className: `weknora-wb-docitem${isActive ? ' is-active' : ''}${isChecked ? ' is-checked' : ''}`,
+                          onClick: () => handleViewChunks(doc, 1),
+                        },
+                          showBatchCol && h('span', { className: 'weknora-wb-doccheck-slot' },
+                            h('input', {
+                              type: 'checkbox',
+                              className: 'weknora-wb-doccheck',
+                              checked: isChecked,
+                              onClick: e => e.stopPropagation(),
+                              onChange: () => setSelectedDocIds(prev => {
+                                const next = new Set(prev);
+                                if (next.has(doc.id)) next.delete(doc.id);
+                                else next.add(doc.id);
+                                return next;
+                              }),
+                            }),
+                          ),
+                          h(FileTypeIcon, { doc }),
+                          h('div', { className: 'weknora-wb-docitem-body' },
+                            h('span', { className: 'weknora-wb-docitem-title', title: fullTitle }, fullTitle),
+                            h('div', { className: 'weknora-wb-docitem-meta' },
+                              renderStatus(doc.parseStatus),
+                              sizeStr && h(Fragment, null, h('span', null, '·'), h('span', null, sizeStr)),
+                              timeStr && h(Fragment, null, h('span', null, '·'), h('span', null, timeStr)),
+                              tagLabel && h('span', { className: 'weknora-badge', style: { fontSize: '10px', padding: '0 5px' } }, tagLabel),
+                            ),
+                          ),
+                        );
+                      }),
+                ),
+                activeKb && (docsPage > 1 || total > docsPage * DOCS_PAGE_SIZE) && h('div', { className: 'weknora-wb-pager' },
+                  h('span', { className: 'weknora-caption' }, `${docsPage} / ${Math.max(1, Math.ceil(total / DOCS_PAGE_SIZE))}`),
+                  h('div', { className: 'weknora-row', style: { gap: '4px' } },
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-sm',
+                      disabled: docsPage <= 1 || loadingDocs,
+                      onClick: () => { const p = Math.max(1, docsPage - 1); setDocsPage(p); loadDocs(selectedKbId, keyword, selectedTagId, p); },
+                    }, t('wbPrevPage')),
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-sm',
+                      disabled: docsPage * DOCS_PAGE_SIZE >= total || loadingDocs,
+                      onClick: () => { const p = docsPage + 1; setDocsPage(p); loadDocs(selectedKbId, keyword, selectedTagId, p); },
+                    }, t('wbNextPage')),
+                  ),
+                ),
               ),
               h('div', {
-                className: `weknora-wb-doclist${dragging ? ' is-dragging' : ''}`,
-                onDragOver: e => { if (!wbActions.addDoc) return; e.preventDefault(); if (selectedKbId) setDragging(true); },
-                onDragLeave: e => { if (e.currentTarget === e.target) setDragging(false); },
-                onDrop: e => {
-                  if (!wbActions.addDoc) return;
-                  e.preventDefault();
-                  setDragging(false);
-                  if (selectedKbId && e.dataTransfer?.files?.length) handleUploadFiles(e.dataTransfer.files);
-                },
-              },
-              (loadingKbs || loadingDocs) && docs.length === 0
-                ? h('div', { className: 'weknora-wb-empty' }, h(PendingStatus, { t, labelKey: loadingKbs ? 'pendingKbs' : 'pendingDocs' }))
-                : !activeKb
-                  ? h('div', { className: 'weknora-wb-empty' }, h('p', null, errorMsg || t('wbNotConfigured')))
-                  : docs.length === 0
-                    ? h('div', { className: 'weknora-wb-empty', style: { padding: '28px 14px' } },
-                      h('p', { style: { fontSize: '12.5px' } }, t('wbEmptyState')),
-                      wbActions.addDoc && h('button', { type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-primary', onClick: () => setShowAddDoc(true) }, t('wbAddDoc')))
-                    : docs.map((doc, idx) => {
-                      const badge = fileBadgeInfo(doc);
-                      const sizeStr = formatFileSize(doc.fileSize);
-                      const timeStr = formatShortTime(doc.createdAt || doc.updatedAt);
-                      const tagLabel = doc.tagId ? (tagMap.get(doc.tagId) || doc.tagId) : '';
-                      const isChecked = selectedDocIds.has(doc.id);
-                      const isActive = chunksDoc?.id === doc.id;
-                      return h('div', {
-                        key: doc.id || idx,
-                        className: `weknora-wb-docitem${isActive ? ' is-active' : ''}`,
-                        onClick: () => handleViewChunks(doc, 1),
-                      },
-                        showBatchCol && h('input', {
-                          type: 'checkbox',
-                          style: { marginTop: '6px', flex: 'none' },
-                          checked: isChecked,
-                          onClick: e => e.stopPropagation(),
-                          onChange: () => setSelectedDocIds(prev => {
-                            const next = new Set(prev);
-                            if (next.has(doc.id)) next.delete(doc.id);
-                            else next.add(doc.id);
-                            return next;
-                          }),
-                        }),
-                        h('span', { className: `weknora-wb-fileicon ${badge.cls}`, style: { inlineSize: '28px', blockSize: '28px', fontSize: '9px' } }, badge.label),
-                        h('div', { className: 'weknora-wb-docitem-body' },
-                          h('span', { className: 'weknora-wb-docitem-title', title: doc.title || doc.fileName }, doc.title || doc.fileName || t('source')),
-                          h('div', { className: 'weknora-wb-docitem-meta' },
-                            renderStatus(doc.parseStatus),
-                            sizeStr && h('span', null, sizeStr),
-                            timeStr && h('span', null, timeStr),
-                            tagLabel && h('span', { className: 'weknora-badge', style: { fontSize: '10.5px', padding: '0 5px' } }, tagLabel),
-                          ),
-                        ),
-                      );
-                    }),
-              ),
-              activeKb && (docsPage > 1 || total > docsPage * DOCS_PAGE_SIZE) && h('div', {
-                className: 'weknora-wb-pager',
-                style: { padding: '8px 10px', justifyContent: 'space-between' },
-              },
-                h('span', { className: 'weknora-caption', style: { fontSize: '12px' } }, `${docsPage} / ${Math.max(1, Math.ceil(total / DOCS_PAGE_SIZE))} (${total})`),
-                h('div', { className: 'weknora-row', style: { gap: '4px' } },
-                  h('button', {
-                    type: 'button', className: 'weknora-button weknora-button-sm',
-                    disabled: docsPage <= 1 || loadingDocs,
-                    onClick: () => { const p = Math.max(1, docsPage - 1); setDocsPage(p); loadDocs(selectedKbId, keyword, selectedTagId, p); },
-                  }, t('wbPrevPage')),
-                  h('button', {
-                    type: 'button', className: 'weknora-button weknora-button-sm',
-                    disabled: docsPage * DOCS_PAGE_SIZE >= total || loadingDocs,
-                    onClick: () => { const p = docsPage + 1; setDocsPage(p); loadDocs(selectedKbId, keyword, selectedTagId, p); },
-                  }, t('wbNextPage')),
-                ),
-              ),
+                className: `weknora-resizer${resizingList ? ' is-dragging' : ''}`,
+                onMouseDown: startResizeList,
+                role: 'separator',
+                'aria-orientation': 'vertical',
+              }),
             ),
             h('section', { className: 'weknora-wb-detail-pane' },
-              errorMsg && h('div', { style: { padding: '10px 18px 0' } },
+              errorMsg && h('div', { style: { padding: '10px 20px 0' } },
                 h('p', { className: 'weknora-error', role: 'alert', style: { margin: 0 } }, errorMsg)),
-              wbActions.manageTags && showTagMgr && activeKb && !isFaq && h('section', { className: 'weknora-wb-panel', style: { margin: '12px 16px 0' } },
+              wbActions.manageTags && showTagMgr && activeKb && !isFaq && h('section', { className: 'weknora-wb-panel' },
                 h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
                   h('strong', null, t('wbManageTags')),
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => setShowTagMgr(false) }, t('close')),
+                  h('button', { type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm', onClick: () => setShowTagMgr(false) }, h(WkIcon, { name: 'x', size: 14 })),
                 ),
                 h('div', { className: 'weknora-row' },
                   h('input', {
@@ -3950,15 +4754,18 @@ window.__ModuleLoader__.load({
                 tags.length === 0
                   ? h('p', { className: 'weknora-caption' }, t('wbTagEmpty'))
                   : h('div', { style: { display: 'grid', gap: '6px', maxBlockSize: '180px', overflowY: 'auto' } }, tags.map(tag => h('div', { key: tag.id, className: 'weknora-wb-tagrow' },
-                    h('span', null, tag.name),
+                    h('span', { style: { fontSize: '13px' } }, tag.name),
                     h('div', { className: 'weknora-actions' },
                       h('button', { type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => handleRenameTag(tag) }, t('wbTagRename')),
                       wbActions.delete && h('button', { type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger', onClick: () => handleDeleteTag(tag) }, t('wbDelete')),
                     ),
                   ))),
               ),
-              wbActions.addDoc && showFaqForm && activeKb && isFaq && h('section', { className: 'weknora-wb-panel', style: { margin: '12px 16px 0' } },
-                h('strong', null, editingFaqId ? t('wbEditFaq') : t('wbAddFaq')),
+              wbActions.addDoc && showFaqForm && activeKb && isFaq && h('section', { className: 'weknora-wb-panel' },
+                h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
+                  h('strong', null, editingFaqId ? t('wbEditFaq') : t('wbAddFaq')),
+                  h('button', { type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm', onClick: () => setShowFaqForm(false) }, h(WkIcon, { name: 'x', size: 14 })),
+                ),
                 h('div', { className: 'weknora-field' },
                   h('label', null, t('wbFaqQuestion')),
                   h('input', { className: 'weknora-input', type: 'text', value: faqQuestion, onChange: e => setFaqQuestion(e.target.value) }),
@@ -3976,8 +4783,11 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'weknora-button', onClick: () => setShowFaqForm(false) }, t('wbCancel')),
                 ),
               ),
-              wbActions.createKb && showNewKb && h('section', { className: 'weknora-wb-panel', style: { margin: '12px 16px 0' } },
-                h('strong', null, t('wbNewKb')),
+              wbActions.createKb && showNewKb && h('section', { className: 'weknora-wb-panel' },
+                h('div', { className: 'weknora-row', style: { justifyContent: 'space-between' } },
+                  h('strong', null, t('wbNewKb').replace(/^\+\s*/, '')),
+                  h('button', { type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm', onClick: () => setShowNewKb(false) }, h(WkIcon, { name: 'x', size: 14 })),
+                ),
                 h('div', { className: 'weknora-grid-2' },
                   h('div', { className: 'weknora-field' },
                     h('label', null, t('wbKbName')),
@@ -3999,18 +4809,18 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'weknora-button', onClick: () => setShowNewKb(false) }, t('wbCancel')),
                 ),
               ),
-              wbActions.addDoc && showAddDoc && activeKb && h('section', { className: 'weknora-wb-panel', style: { margin: '12px 16px 0' } },
+              wbActions.addDoc && showAddDoc && activeKb && h('section', { className: 'weknora-wb-panel' },
                 h('div', { className: 'weknora-wb-tabs' },
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', 'aria-pressed': addTab === 'upload', onClick: () => setAddTab('upload') }, t('wbTabUpload')),
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', 'aria-pressed': addTab === 'url', onClick: () => setAddTab('url') }, t('wbTabUrl')),
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', 'aria-pressed': addTab === 'note', onClick: () => setAddTab('note') }, t('wbTabNote')),
+                  h('button', { type: 'button', className: `weknora-button weknora-button-sm${addTab === 'upload' ? '' : ' weknora-button-ghost'}`, 'aria-pressed': addTab === 'upload', onClick: () => setAddTab('upload') }, t('wbTabUpload')),
+                  h('button', { type: 'button', className: `weknora-button weknora-button-sm${addTab === 'url' ? '' : ' weknora-button-ghost'}`, 'aria-pressed': addTab === 'url', onClick: () => setAddTab('url') }, t('wbTabUrl')),
+                  h('button', { type: 'button', className: `weknora-button weknora-button-sm${addTab === 'note' ? '' : ' weknora-button-ghost'}`, 'aria-pressed': addTab === 'note', onClick: () => setAddTab('note') }, t('wbTabNote')),
                   tags.length > 0 && h('select', {
-                    className: 'weknora-wb-select', style: { marginInlineStart: 'auto', padding: '2px 8px', fontSize: '12px' },
+                    className: 'weknora-wb-select', style: { marginInlineStart: 'auto' },
                     value: uploadTagId, onChange: e => setUploadTagId(e.target.value),
                   },
                   h('option', { value: '' }, t('wbAllTags')),
                   ...tags.map(tag => h('option', { key: tag.id, value: tag.id }, tag.name))),
-                  h('button', { type: 'button', className: 'weknora-button weknora-button-sm', style: tags.length > 0 ? undefined : { marginInlineStart: 'auto' }, onClick: () => setShowAddDoc(false) }, t('close')),
+                  h('button', { type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm', style: tags.length > 0 ? undefined : { marginInlineStart: 'auto' }, onClick: () => setShowAddDoc(false) }, h(WkIcon, { name: 'x', size: 14 })),
                 ),
                 addTab === 'upload' && h('div', {
                   className: 'weknora-wb-drop',
@@ -4020,7 +4830,7 @@ window.__ModuleLoader__.load({
                   ref: fileInputRef, type: 'file', multiple: true, style: { display: 'none' },
                   onChange: e => handleUploadFiles(e.target.files),
                 }),
-                h('strong', null, submitting ? t('wbUploading') : t('wbDropHint'))),
+                h('strong', { style: { fontSize: '13px' } }, submitting ? t('wbUploading') : t('wbDropHint'))),
                 addTab === 'url' && h(Fragment, null,
                   h('div', { className: 'weknora-grid-2' },
                     h('div', { className: 'weknora-field' },
@@ -4054,79 +4864,146 @@ window.__ModuleLoader__.load({
               ),
               chunksDoc
                 ? h(Fragment, null,
-                  h('div', { className: 'weknora-wb-detail-head' },
+                  h('div', { className: 'weknora-wb-detail-top' },
                     h('div', { className: 'weknora-wb-detail-title' },
                       h('strong', { title: chunksDoc.title || chunksDoc.fileName || chunksDoc.id }, chunksDoc.title || chunksDoc.fileName || chunksDoc.id),
-                      chunksTotal > 0 && h('span', { className: 'weknora-badge' }, `${chunksTotal} ${t('docChunks')}`),
                     ),
-                    h('div', { className: 'weknora-row', style: { gap: '6px' } },
-                      !isFaq && h('button', {
-                        type: 'button', className: 'weknora-button weknora-button-sm',
-                        'aria-pressed': previewMode === 'full',
-                        onClick: () => setPreviewMode('full'),
-                      }, t('wbPreviewFull')),
-                      !isFaq && h('button', {
-                        type: 'button', className: 'weknora-button weknora-button-sm',
-                        'aria-pressed': previewMode === 'chunks',
-                        onClick: () => setPreviewMode('chunks'),
-                      }, t('wbPreviewChunks')),
+                    h('div', { className: 'weknora-actions' },
                       !isFaq && wbActions.download && chunksDoc.type !== 'url' && h('a', {
-                        className: 'weknora-button weknora-button-sm',
-                        style: { textDecoration: 'none', display: 'inline-flex', alignItems: 'center' },
+                        className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                        style: { textDecoration: 'none' },
+                        title: t('wbDownload'),
                         href: `api/weknora-visual/workbench?action=download&knowledgeId=${encodeURIComponent(chunksDoc.id)}`,
                         download: chunksDoc.fileName || chunksDoc.title || 'document',
-                      }, t('wbDownload')),
+                      }, h(WkIcon, { name: 'download', size: 15 })),
                       h('button', {
-                        type: 'button', className: 'weknora-button weknora-button-sm',
-                        onClick: () => handleCopyAskPrompt(chunksDoc.title || chunksDoc.fileName || chunksDoc.id),
-                      }, t('wbCopyAsk')),
-                      isFaq && wbActions.addDoc && h('button', {
-                        type: 'button', className: 'weknora-button weknora-button-sm',
-                        onClick: () => {
-                          setEditingFaqId(chunksDoc.id);
-                          setFaqQuestion(chunksDoc.title || '');
-                          setFaqAnswer(chunksDoc.answerPreview || '');
-                          setFaqSimilar('');
-                          setShowFaqForm(true);
-                        },
-                      }, t('wbEditFaq')),
-                      wbActions.delete && (isFaq
-                        ? h('button', {
-                          type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger',
-                          onClick: () => handleDeleteFaq(chunksDoc),
-                        }, t('wbDelete'))
-                        : h('button', {
-                          type: 'button', className: 'weknora-button weknora-button-sm weknora-btn-danger',
-                          onClick: () => handleDeleteDoc(chunksDoc),
-                        }, t('wbDelete'))),
+                        type: 'button',
+                        className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                        title: focusMode ? t('wbExitFocus') : t('wbFocusMode'),
+                        onClick: () => setFocusMode(v => !v),
+                      }, h(WkIcon, { name: focusMode ? 'minimize' : 'maximize', size: 15 })),
+                      (wbActions.delete || (isFaq && wbActions.addDoc) || (!isFaq && wbActions.manageTags)) && h('div', { className: 'weknora-menu-anchor', ref: moreMenuRef },
+                        h('button', {
+                          type: 'button',
+                          className: 'weknora-button weknora-button-ghost weknora-button-icon weknora-button-sm',
+                          title: t('wbMoreActions'),
+                          'aria-expanded': moreMenuOpen,
+                          onClick: () => setMoreMenuOpen(v => !v),
+                        }, h(WkIcon, { name: 'more', size: 15 })),
+                        moreMenuOpen && h('div', { className: 'weknora-dropdown is-right', style: { minInlineSize: '160px' }, role: 'menu' },
+                          isFaq && wbActions.addDoc && h('button', {
+                            type: 'button', role: 'menuitem', className: 'weknora-dropdown-item',
+                            onClick: () => {
+                              setMoreMenuOpen(false);
+                              setEditingFaqId(chunksDoc.id);
+                              setFaqQuestion(chunksDoc.title || '');
+                              setFaqAnswer(chunksDoc.answerPreview || '');
+                              setFaqSimilar('');
+                              setShowFaqForm(true);
+                            },
+                          }, t('wbEditFaq')),
+                          !isFaq && wbActions.manageTags && h('button', {
+                            type: 'button', role: 'menuitem', className: 'weknora-dropdown-item',
+                            onClick: () => { setMoreMenuOpen(false); setShowTagMgr(true); },
+                          }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(WkIcon, { name: 'tag', size: 13 }), t('wbManageTags'))),
+                          wbActions.delete && h(Fragment, null,
+                            (!isFaq && wbActions.manageTags) && h('div', { className: 'weknora-dropdown-sep' }),
+                            h('button', {
+                              type: 'button', role: 'menuitem', className: 'weknora-dropdown-item is-danger',
+                              onClick: () => {
+                                setMoreMenuOpen(false);
+                                if (isFaq) handleDeleteFaq(chunksDoc);
+                                else handleDeleteDoc(chunksDoc);
+                              },
+                            }, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(WkIcon, { name: 'trash', size: 13 }), t('wbDelete'))),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  h('div', { className: 'weknora-wb-detail-body' },
-                    loadingChunks && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
-                    !loadingChunks && chunks.length === 0 && h('p', { className: 'weknora-caption' }, t('wbChunksEmpty')),
-                    !loadingChunks && chunks.length > 0 && (previewMode === 'full'
-                      ? renderMarkdown(mergedPreviewText, mergedPreviewImages, t, true)
-                      : h('div', { className: 'weknora-chunk-list' },
-                        chunks.map((c, idx) => h('div', { key: c.id || idx, className: 'weknora-chunk' },
-                          h('span', { className: 'weknora-caption' }, `#${c.index ?? idx}`),
-                          renderMarkdown(c.content || '', Array.isArray(c.images) ? c.images : [], t, true),
-                        )))),
+                  h('div', { className: 'weknora-wb-detail-subbar' },
+                    h('div', { className: 'weknora-wb-subtabs', role: 'tablist' },
+                      h('button', {
+                        type: 'button', role: 'tab', 'aria-selected': previewMode === 'origin',
+                        className: `weknora-wb-subtab${previewMode === 'origin' ? ' is-active' : ''}`,
+                        onClick: () => setPreviewMode('origin'),
+                      }, t('wbPreviewOrigin')),
+                      !isFaq && h('button', {
+                        type: 'button', role: 'tab', 'aria-selected': previewMode === 'chunks',
+                        className: `weknora-wb-subtab${previewMode === 'chunks' ? ' is-active' : ''}`,
+                        onClick: () => setPreviewMode('chunks'),
+                      }, t('wbPreviewChunks'), chunksTotal > 0 && h('span', { className: 'weknora-wb-count-pill' }, chunksTotal)),
+                      h('button', {
+                        type: 'button', role: 'tab', 'aria-selected': previewMode === 'info',
+                        className: `weknora-wb-subtab${previewMode === 'info' ? ' is-active' : ''}`,
+                        onClick: () => setPreviewMode('info'),
+                      }, t('wbPreviewInfo')),
+                    ),
+                    h('button', {
+                      type: 'button', className: 'weknora-button weknora-button-ghost weknora-button-sm',
+                      onClick: () => handleCopyAskPrompt(chunksDoc.title || chunksDoc.fileName || chunksDoc.id),
+                    }, h(WkIcon, { name: 'copy', size: 13 }), t('wbCopyAsk')),
                   ),
-                  !loadingChunks && !isFaq && (chunksPage > 1 || chunksTotal > chunksPage * 30) && h('div', { className: 'weknora-wb-pager' },
-                    h('button', {
-                      type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksPage <= 1,
-                      onClick: () => handleViewChunks(chunksDoc, chunksPage - 1),
-                    }, t('wbPrevPage')),
-                    h('span', { className: 'weknora-caption' }, `${chunksPage}`),
-                    h('button', {
-                      type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksTotal <= chunksPage * 30,
-                      onClick: () => handleViewChunks(chunksDoc, chunksPage + 1),
-                    }, t('wbNextPage')),
+                  h('div', { className: `weknora-wb-detail-body${isRichOrigin ? ' is-frame' : ''}` },
+                    previewMode === 'info'
+                      ? h('div', { className: 'weknora-wb-reader-wrap' },
+                        h('dl', { className: 'weknora-kv' },
+                          h('dt', null, t('wbInfoTitle')), h('dd', null, chunksDoc.title || '—'),
+                          chunksDoc.fileName && h(Fragment, null, h('dt', null, t('wbInfoFileName')), h('dd', null, chunksDoc.fileName)),
+                          h('dt', null, t('wbInfoType')), h('dd', null, (getDocExt(chunksDoc) || chunksDoc.type || '—').toUpperCase()),
+                          h('dt', null, t('wbInfoStatus')), h('dd', null, renderStatus(chunksDoc.parseStatus)),
+                          chunksDoc.fileSize > 0 && h(Fragment, null, h('dt', null, t('wbInfoSize')), h('dd', null, formatFileSize(chunksDoc.fileSize))),
+                          !isFaq && h(Fragment, null, h('dt', null, t('wbInfoChunks')), h('dd', null, String(chunksTotal))),
+                          chunksDoc.tagId && h(Fragment, null, h('dt', null, t('wbInfoTag')), h('dd', null, tagMap.get(chunksDoc.tagId) || chunksDoc.tagId)),
+                          chunksDoc.createdAt && h(Fragment, null, h('dt', null, t('wbInfoCreated')), h('dd', null, formatShortTime(chunksDoc.createdAt))),
+                          chunksDoc.updatedAt && h(Fragment, null, h('dt', null, t('wbInfoUpdated')), h('dd', null, formatShortTime(chunksDoc.updatedAt))),
+                          h('dt', null, t('wbInfoId')), h('dd', null, h('code', null, chunksDoc.id)),
+                        ),
+                      )
+                      : isRichOrigin
+                        ? (originPreview.kind === 'html'
+                          ? h('iframe', {
+                            className: 'weknora-wb-origin-frame',
+                            title: chunksDoc.title || chunksDoc.fileName || 'HTML Preview',
+                            sandbox: '',
+                            srcDoc: originPreview.html,
+                          })
+                          : h('iframe', {
+                            className: 'weknora-wb-origin-frame',
+                            title: chunksDoc.title || chunksDoc.fileName || 'PDF Preview',
+                            src: originPreview.blobUrl,
+                          }))
+                        : h('div', { className: 'weknora-wb-reader-wrap' },
+                          previewMode === 'origin' && originPreview.loading && h(PendingStatus, { t, labelKey: 'wbPreviewLoading' }),
+                          previewMode === 'origin' && originPreview.fallback && h('span', { className: 'weknora-caption' }, t('wbPreviewFallback')),
+                          loadingChunks && h(PendingStatus, { t, labelKey: 'pendingDocs' }),
+                          !loadingChunks && chunks.length === 0 && h('p', { className: 'weknora-caption' }, t('wbChunksEmpty')),
+                          !loadingChunks && chunks.length > 0 && (previewMode === 'origin'
+                            ? renderMarkdown(mergedPreviewText, mergedPreviewImages, t, true)
+                            : h('div', { className: 'weknora-chunk-list' },
+                              chunks.map((c, idx) => h('div', { key: c.id || idx, className: 'weknora-chunk' },
+                                h('div', { className: 'weknora-chunk-head' }, h('span', null, `#${c.index ?? idx}`)),
+                                renderMarkdown(c.content || '', Array.isArray(c.images) ? c.images : [], t, true),
+                              )))),
+                        ),
+                  ),
+                  previewMode !== 'info' && !isRichOrigin && !loadingChunks && !isFaq && (chunksPage > 1 || chunksTotal > chunksPage * 30) && h('div', { className: 'weknora-wb-pager' },
+                    h('span', { className: 'weknora-caption' }, `${chunksPage} / ${Math.max(1, Math.ceil(chunksTotal / 30))}`),
+                    h('div', { className: 'weknora-row', style: { gap: '4px' } },
+                      h('button', {
+                        type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksPage <= 1,
+                        onClick: () => handleViewChunks(chunksDoc, chunksPage - 1),
+                      }, t('wbPrevPage')),
+                      h('button', {
+                        type: 'button', className: 'weknora-button weknora-button-sm', disabled: chunksTotal <= chunksPage * 30,
+                        onClick: () => handleViewChunks(chunksDoc, chunksPage + 1),
+                      }, t('wbNextPage')),
+                    ),
                   ),
                 )
                 : h('div', { className: 'weknora-wb-detail-empty' },
-                  activeKb && h('strong', { style: { fontSize: '15px', color: 'var(--dsw-alias-label-primary)' } }, activeKb.name),
-                  activeKb?.description && h('p', { style: { margin: 0, maxInlineSize: '420px' } }, activeKb.description),
+                  activeKb && h('strong', { style: { fontSize: '15px', color: 'var(--wk-text)' } }, activeKb.name),
+                  activeKb?.description && h('p', { style: { margin: 0, maxInlineSize: '420px', fontSize: '13px' } }, activeKb.description),
                   h('p', { style: { margin: 0, fontSize: '13px' } }, t('wbSelectDocHint')),
                 ),
             ),
