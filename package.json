@@ -10,9 +10,10 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "host.js", "weknora.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg"],
+  "files": ["index.js", "host.js", "weknora.js", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
   "scripts": { "test": "node --test tests/*.test.js" },
-  "dependencies": { "@deepseek-ai/schemastery": "3.19.0" },
+  "dependencies": { "@deepseek-ai/schemastery": "~3.20.0" },
+  "engines": { "dsh": "^0.3.0-rc.1" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

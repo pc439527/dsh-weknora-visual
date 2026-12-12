@@ -30,7 +30,10 @@ import {
 import { createWeknoraClient, normalizeBaseUrl, WeknoraError } from './weknora.js';
 
 export const name = 'weknora-visual';
-export const inject = ['commands', 'connection', 'credentials', 'tools'];
+// connection.admit() 内部访问 connection.authentication 子服务；Cordis 要求
+// 显式 inject 才能从本插件 fiber 读取该子服务，否则会在每次请求时报
+// "cannot get property connection.authentication without inject"。
+export const inject = ['commands', 'connection', 'connection.authentication', 'credentials', 'tools'];
 
 export const Config = Schema.object({
   baseUrl: Schema.string().default('').description('WeKnora 服务地址（可带或不带 /api/v1 后缀，例如 https://weknora.example.com）'),

@@ -550,9 +550,20 @@ export async function prepareWikiPageResult(result, credentials, scope) {
 }
 
 function admitBrowser(connection, request) {
+  // DSH 0.3.0 由 Connection 的 shared Fetch handler 在调用本 handler 之前
+  // 完成 owner peer 鉴权（peer.principal.kind === 'owner'）。此处不应再用
+  // peer 对象身份与 connection.browserPeer 比较：网络请求经 authentication
+  // 认证后得到的是独立的 owner Peer，而非 browserPeer 单例，旧写法会把所有
+  // 真实浏览器请求误判为 403，导致设置页保存失败。
+  // 保留对 connection.admit 的调用以维持对受信任来源/已注销状态的检查。
   const admission = connection.admit({ headers: request.headers });
   if ('rejection' in admission) return admission.rejection;
-  if (admission.peer !== connection.browserPeer) return 403;
+  const peer = admission.peer;
+  // DSH 0.3.0 的网络请求经 authentication 认证后得到独立的 owner Peer，
+  // 不等于 browserPeer 单例；旧写法只认 browserPeer 会把真实浏览器请求误判
+  // 为 403，导致设置页保存失败。这里同时接受：进程内 browserPeer，或任何
+  // principal.kind === 'owner' 的认证 Peer。
+  if (peer !== connection.browserPeer && peer?.principal?.kind !== 'owner') return 403;
   return null;
 }
 
@@ -651,9 +662,9 @@ export function createImageHandler({ connection, credentials, scope, getScope, m
 export function createSettingsHandler({ connection, getPublicSettings, updateSettings }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
-    const rejected = admitBrowser(connection, request);
-    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
     try {
+      const rejected = admitBrowser(connection, request);
+      if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
       if (request.method === 'GET') {
         return jsonRes({ ok: true, settings: await getPublicSettings() });
       }
@@ -672,7 +683,7 @@ export function createSettingsHandler({ connection, getPublicSettings, updateSet
       }
       return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
     } catch (error) {
-      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Failed to handle settings' }, 400);
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Failed to handle settings' }, 500);
     }
   };
 }
@@ -728,9 +739,9 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
 export function createTestHandler({ connection, testConnection }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
-    const rejected = admitBrowser(connection, request);
-    if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
     try {
+      const rejected = admitBrowser(connection, request);
+      if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
       let draft = {};
       try {
         const parsed = await request.json();
