@@ -168,7 +168,6 @@ function normalizeSessionEntry(raw, fallbackTime = 0) {
     agentId: norm.agentId,
     webSearchEnabled: norm.webSearchEnabled,
     updatedAt,
-    ...(raw?.pendingDraft === true ? { pendingDraft: true } : {}),
   };
 }
 
@@ -206,8 +205,10 @@ export function normalizeModeStore(raw) {
 }
 
 function resolveSessionStateFromStore(store, conversationId) {
-  const key = normalizeConversationKey(conversationId) || DEFAULT_MODE_SESSION_KEY;
-  const entry = store?.sessions?.[key];
+  const key = normalizeConversationKey(conversationId);
+  const entry = key && key !== DEFAULT_MODE_SESSION_KEY && Object.hasOwn(store.sessions, key)
+    ? store.sessions[key]
+    : null;
   return normalizeModeState({
     ...(entry || {}),
     lastSaveKbId: store?.lastSaveKbId || '',
@@ -259,14 +260,10 @@ function pruneSessionsMap(sessions) {
 }
 
 export async function loadModeStore(credentials) {
-  if (!credentials?.readRecord) return normalizeModeStore(null);
-  try {
-    const record = await credentials.readRecord(MODE_CREDENTIAL);
-    if (record?.kind === 'grant' && record.payload && typeof record.payload === 'object') {
-      return normalizeModeStore(record.payload);
-    }
-  } catch {
-    // ignore storage read error
+  if (!credentials?.readRecord) throw new Error('WeKnora mode storage is unavailable.');
+  const record = await credentials.readRecord(MODE_CREDENTIAL);
+  if (record?.kind === 'grant' && record.payload && typeof record.payload === 'object') {
+    return normalizeModeStore(record.payload);
   }
   return normalizeModeStore(null);
 }
@@ -293,6 +290,9 @@ export async function saveModeStorePatch(credentials, patch, conversationId = ''
     || typeof input.agentId === 'string'
     || input.webSearchEnabled === null
     || typeof input.webSearchEnabled === 'boolean';
+  if (hasSessionFields && (!explicitKey || explicitKey === DEFAULT_MODE_SESSION_KEY)) {
+    throw new Error('A valid session ID is required to save WeKnora mode.');
+  }
 
   const applyToStore = (currentStore) => {
     const nextStore = {
@@ -309,48 +309,22 @@ export async function saveModeStorePatch(credentials, patch, conversationId = ''
       }
     }
     if (hasSessionFields) {
-      const now = Date.now();
-      const targetKey = explicitKey || DEFAULT_MODE_SESSION_KEY;
-      const prevEntry = nextStore.sessions[targetKey] || normalizeSessionEntry(null, 0);
-      const nextEntry = {
-        ...applyModePatchToEntry(prevEntry, input),
-        updatedAt: now,
-      };
-      delete nextEntry.pendingDraft;
-      if (!explicitKey) {
-        nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = {
-          ...nextEntry,
-          ...(nextEntry.enabled ? { pendingDraft: true } : {}),
-        };
-      } else {
-        nextStore.sessions[targetKey] = nextEntry;
-        if (input.syncDefault !== false) {
-          nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = { ...nextEntry };
-        }
-      }
-      nextStore.sessions = pruneSessionsMap(nextStore.sessions);
-    } else if (input.activateSession === true) {
-      const now = Date.now();
-      const sourceEntry = explicitKey && nextStore.sessions[explicitKey]
+      const prevEntry = Object.hasOwn(nextStore.sessions, explicitKey)
         ? nextStore.sessions[explicitKey]
-        : normalizeSessionEntry(null, now);
-      const synced = {
-        ...normalizeSessionEntry(sourceEntry, now),
-        updatedAt: now,
-      };
-      delete synced.pendingDraft;
-      nextStore.sessions[DEFAULT_MODE_SESSION_KEY] = synced;
-      nextStore.sessions = pruneSessionsMap(nextStore.sessions);
+        : normalizeSessionEntry(null, 0);
+      nextStore.sessions = pruneSessionsMap({
+        ...nextStore.sessions,
+        [explicitKey]: {
+          ...applyModePatchToEntry(prevEntry, input),
+          updatedAt: Date.now(),
+        },
+      });
     }
     return nextStore;
   };
 
   if (!credentials?.modifyRecord) {
-    const store = applyToStore(normalizeModeStore(null));
-    return {
-      store,
-      state: resolveSessionStateFromStore(store, explicitKey),
-    };
+    throw new Error('WeKnora mode storage is unavailable.');
   }
 
   let savedStore = normalizeModeStore(null);
@@ -698,11 +672,10 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
         if (typeof getModeState === 'function') {
           const url = new URL(request.url);
           const includeMeta = url.searchParams.get('meta') === '1' || url.searchParams.get('meta') === 'true';
-          const activate = url.searchParams.get('activate') === '1' || url.searchParams.get('activate') === 'true';
           const conversationId = normalizeConversationKey(
             url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
           );
-          const state = await getModeState({ conversationId, includeMeta, activate, signal: request.signal });
+          const state = await getModeState({ conversationId, includeMeta, signal: request.signal });
           return jsonRes({ ok: true, ...state });
         }
         return jsonRes({ ok: true, enabled: Boolean(getMode()) });

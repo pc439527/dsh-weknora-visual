@@ -345,9 +345,10 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(chatCalls[0].body.web_search_enabled, true);
     assert.equal(chatCalls[1].body.web_search_enabled, undefined);
 
+    const toolContext = { agent: { id: 'conv-A' } };
     // weknora_read_chunks seals embedded images, prefers descriptive VLM captions over filenames, and emits inline weknora-image blocks.
     const chunksTool = registeredTools.get('weknora_read_chunks');
-    const chunksVal = await chunksTool.execute({ knowledgeId: 'doc-1' }, {});
+    const chunksVal = await chunksTool.execute({ knowledgeId: 'doc-1' }, toolContext);
     assert.equal(chunksVal.images.length, 1);
     assert.equal(chunksVal.images[0].alt, '拓扑图：核心交换机连接');
     assert.match(chunksVal.images[0].shortId, /^[a-f0-9]{8}$/);
@@ -359,12 +360,12 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(chunksMeta.images.length, 1);
 
     // weknora_wiki_list, weknora_wiki_read (with sealed inline images), and weknora_graph_search
-    const wikiListVal = await registeredTools.get('weknora_wiki_list').execute({}, {});
+    const wikiListVal = await registeredTools.get('weknora_wiki_list').execute({}, toolContext);
     assert.equal(wikiListVal.total, 1);
     assert.equal(wikiListVal.pages[0].slug, 'arch');
 
     const wikiReadTool = registeredTools.get('weknora_wiki_read');
-    const wikiReadVal = await wikiReadTool.execute({ slug: 'arch' }, {});
+    const wikiReadVal = await wikiReadTool.execute({ slug: 'arch' }, toolContext);
     assert.equal(wikiReadVal.title, 'Architecture');
     assert.deepEqual(wikiReadVal.outLinks, ['net']);
     assert.equal(wikiReadVal.images.length, 1);
@@ -376,7 +377,7 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(wikiMeta.images.length, 1);
 
     const graphTool = registeredTools.get('weknora_graph_search');
-    const graphVal = await graphTool.execute({ query: 'SAP' }, {});
+    const graphVal = await graphTool.execute({ query: 'SAP' }, toolContext);
     assert.equal(graphVal.nodeCount, 2);
     assert.equal(graphVal.edgeCount, 1);
     const graphRendered = graphTool.output.render({ query: 'SAP' }, graphVal);
@@ -454,7 +455,7 @@ test('hides web search in mode payload when disabled in settings or unsupported 
     assert.equal(m2.effective.webSearchEnabled, false);
 
     // Subsequent non-meta call retains cached capability state.
-    const m2Cached = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    const m2Cached = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-web', {
       headers: { cookie: 'owner' },
     }))).json();
     assert.equal(m2Cached.webSearchAvailable, false);
@@ -468,17 +469,18 @@ test('hides web search in mode payload when disabled in settings or unsupported 
     assert.equal(m3.effective.webSearchEnabled, true);
 
     // Turning off webSearchEnabled in settings clears any popover override and hides it again.
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    const override = await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
       method: 'POST',
       headers: { cookie: 'owner', 'content-type': 'application/json' },
-      body: JSON.stringify({ webSearchEnabled: true }),
+      body: JSON.stringify({ conversationId: 'conv-web', webSearchEnabled: true }),
     }));
+    assert.equal((await override.json()).overrides.webSearchEnabled, true);
     await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
       method: 'POST',
       headers: { cookie: 'owner', 'content-type': 'application/json' },
       body: JSON.stringify({ webSearchEnabled: false }),
     }));
-    const m4 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    const m4 = await (await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-web', {
       headers: { cookie: 'owner' },
     }))).json();
     assert.equal(m4.webSearchAvailable, false);
@@ -601,12 +603,14 @@ test('isolates KB selection, chat mode, agent, and toggle across concurrent conv
   }
 });
 
-test('syncs active conversation to fallback slot when toolCtx omits conversationId and eliminates blank-chat race', async () => {
+test('uses the Harness agent session ID regardless of navigation, unrelated writes or a legacy fallback', async () => {
   const registeredRoutes = new Map();
   const registeredTools = new Map();
+  let failNextSave = false;
   const store = new Map([
-    // Simulate a legacy v1 mode state frozen on an old KB before upgrading to v2.
-    ['weknora-visual/mode-state', { kind: 'grant', payload: { enabled: true, knowledgeBaseIds: ['kb-old'] } }],
+    ['weknora-visual/mode-state', { kind: 'grant', payload: { version: 2, sessions: {
+      __default__: { enabled: true, knowledgeBaseIds: ['kb-old'], pendingDraft: true, updatedAt: Date.now() },
+    } } }],
   ]);
 
   const ctx = {
@@ -624,6 +628,11 @@ test('syncs active conversation to fallback slot when toolCtx omits conversation
     credentials: {
       readRecord: async (name) => store.get(name) ?? null,
       modifyRecord: async (name, fn) => {
+        if (failNextSave && name === 'weknora-visual/mode-state') {
+          failNextSave = false;
+          fn(store.get(name) ?? null);
+          throw new Error('Mode store write failed');
+        }
         const next = fn(store.get(name) ?? null);
         if (next !== undefined) store.set(name, next);
       },
@@ -670,48 +679,56 @@ test('syncs active conversation to fallback slot when toolCtx omits conversation
     const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
     const searchTool = registeredTools.get('weknora_search');
 
-    // 1. User selects OA in conv-oa, then DSH invokes tool WITHOUT conversationId in toolCtx.
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+    const getMode = (query) => modeFetch(new Request(`http://localhost/api/weknora-visual/mode${query}`, {
+      headers: { cookie: 'owner' },
+    }));
+    const saveMode = (body) => modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
       method: 'POST',
       headers: { cookie: 'owner', 'content-type': 'application/json' },
-      body: JSON.stringify({ conversationId: 'conv-oa', enabled: true, knowledgeBaseIds: ['kb-oa'] }),
+      body: JSON.stringify(body),
     }));
-    const hit = await searchTool.execute({ query: '致远OA 邮件提醒' }, {});
+    const save = await (await saveMode({ conversationId: 'conv-oa', enabled: true, knowledgeBaseIds: ['kb-oa'] })).json();
+    assert.equal(save.conversationId, 'conv-oa');
+    assert.equal(save.enabled, true);
+    assert.equal((await saveMode({ enabled: true })).status, 400);
+    assert.equal((await saveMode({ conversationId: '__default__', enabled: true })).status, 400);
+
+    const search = (context) => searchTool.execute({ query: 'OA 邮件提醒' }, context);
+    const agent = { agent: { id: 'conv-oa' }, signal: new AbortController().signal };
+    const missingSession = { agent: { id: 'conv-clean' }, signal: agent.signal };
+    const stored = store.get('weknora-visual/mode-state');
+    const view = await (await getMode('?conversationId=conv-clean&activate=1')).json();
+    assert.equal(view.enabled, false);
+    await getMode('?activate=1');
+    assert.equal(store.get('weknora-visual/mode-state'), stored, 'navigation must not write credentials');
+    assert.deepEqual(stored.payload.sessions.__default__.knowledgeBaseIds, ['kb-old']);
+
+    await saveMode({ conversationId: 'conv-B', enabled: false, knowledgeBaseIds: ['kb-old'] });
+    const hit = await search({ ...agent, conversationId: 'conv-B' });
     assert.deepEqual(searchBodies[0].knowledge_base_ids, ['kb-oa']);
     assert.equal(hit.results.length, 1);
     assert.deepEqual(hit.knowledgeBases, ['OA']);
-    const meta = searchTool.output.presentationMeta({ query: '致远OA 邮件提醒' }, hit);
-    assert.equal(meta.knowledgeBase, 'OA');
-
-    // 2. Switching to an unconfigured conversation with activate=1 disables fallback slot.
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-clean&activate=1', {
-      headers: { cookie: 'owner' },
-    }));
+    assert.equal(searchTool.output.presentationMeta({ query: 'OA 邮件提醒' }, hit).knowledgeBase, 'OA');
     await assert.rejects(
-      searchTool.execute({ query: '致远OA 邮件提醒' }, {}),
+      search(missingSession),
       /未开启 WeKnora 知识库开关/,
     );
+    await assert.rejects(search({ signal: agent.signal }), /无法识别本次工具调用所属的会话/);
+    assert.equal(searchBodies.length, 1);
 
-    // 3. Switching back to conv-oa with activate=1 restores OA on fallback slot.
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?conversationId=conv-oa&activate=1', {
-      headers: { cookie: 'owner' },
-    }));
-    const hitAgain = await searchTool.execute({ query: '致远OA 邮件提醒' }, {});
+    failNextSave = true;
+    const failed = await saveMode({ conversationId: 'conv-clean', enabled: true });
+    assert.equal((await failed.json()).ok, false);
+    assert.equal((await (await getMode('?conversationId=conv-clean')).json()).enabled, false);
+
+    // The first turn in a newly allocated session uses the same ID as its composer.
+    await saveMode({ conversationId: 'conv-clean', enabled: true, knowledgeBaseIds: ['kb-oa'] });
+    assert.equal((await search(missingSession)).results.length, 1);
     assert.deepEqual(searchBodies[1].knowledge_base_ids, ['kb-oa']);
-    assert.equal(hitAgain.results.length, 1);
 
-    // 4. Blank new conversation draft (POST without conversationId) is immediately honored even when toolCtx carries a newly minted conversationId.
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode?activate=1', {
-      headers: { cookie: 'owner' },
-    }));
-    await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
-      method: 'POST',
-      headers: { cookie: 'owner', 'content-type': 'application/json' },
-      body: JSON.stringify({ enabled: true, knowledgeBaseIds: ['kb-oa'] }),
-    }));
-    const firstTurnHit = await searchTool.execute({ query: '致远OA 邮件提醒' }, { conversationId: 'conv-brand-new' });
-    assert.deepEqual(searchBodies[2].knowledge_base_ids, ['kb-oa']);
-    assert.equal(firstTurnHit.results.length, 1);
+    await saveMode({ conversationId: 'conv-oa', enabled: false });
+    await assert.rejects(search(agent), /未开启 WeKnora 知识库开关/);
+    assert.equal((await search(missingSession)).results.length, 1);
   } finally {
     globalThis.fetch = origFetch;
   }

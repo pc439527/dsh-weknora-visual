@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
       agentId: null,
       webSearchEnabled: null,
     };
+    const pendingModeSaves = new Map();
     const ImageViewer = createContext(null);
     const locale = 'weknora-visual';
     const prefix = '/weknora';
@@ -104,6 +105,9 @@ window.__ModuleLoader__.load({
         popoverSelectedCount: 'selected', popoverTotalCount: 'total', popoverClearSelection: 'Clear',
         popoverAllLabel: 'All KBs', popoverNoKb: 'Unselected', popoverPickHint: 'Select knowledge base(s) manually',
         tooltipOn: 'Enabled, click to disable', tooltipOff: 'Disabled, click to enable',
+        modeLoading: 'Checking WeKnora mode…', modeLoadError: 'Could not read WeKnora mode. Click to retry.',
+        modeSaveError: 'Could not confirm the WeKnora change. Click to reload the session state.',
+        modeRetry: 'Retry',
         tooltipKbs: 'Knowledge Bases', tooltipMode: 'Mode',
         setSecWorkbench: 'Workbench Button Controls',
         setSecWorkbenchDesc: 'Only checked buttons will be displayed in the WeKnora Knowledge Base workbench.',
@@ -213,6 +217,9 @@ window.__ModuleLoader__.load({
         popoverSelectedCount: '已选', popoverTotalCount: '共', popoverClearSelection: '清空',
         popoverAllLabel: '全部库', popoverNoKb: '未选库', popoverPickHint: '请手动勾选要检索的知识库',
         tooltipOn: '已开启，点击关闭', tooltipOff: '当前关闭，点击开启',
+        modeLoading: '正在读取当前会话的 WeKnora 状态…', modeLoadError: '无法读取 WeKnora 状态，点击重试。',
+        modeSaveError: '无法确认 WeKnora 设置已保存，点击重新读取当前会话状态。',
+        modeRetry: '重试',
         tooltipKbs: '当前知识库', tooltipMode: '问答模式',
         setSecWorkbench: '工作台按钮显示控制',
         setSecWorkbenchDesc: '仅勾选的操作按钮会在「WeKnora 知识库」工作台前端显示，未勾选的按钮将被隐藏。',
@@ -592,6 +599,7 @@ window.__ModuleLoader__.load({
       .weknora-toggle-caret:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent); }
       .weknora-toggle-caret.is-active:hover:not(:disabled) { background: color-mix(in srgb, #22c55e 22%, transparent); }
       .weknora-toggle-meta { flex: none; font-size: 11px; color: #16a34a; font-weight: 500; white-space: nowrap; }
+      .weknora-toggle-error { color: var(--dsw-alias-state-error-primary); }
       .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60;
         width: 340px; max-inline-size: calc(100vw - 24px); max-block-size: min(400px, calc(100dvh - 64px));
         padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; box-sizing: border-box;
@@ -677,74 +685,14 @@ window.__ModuleLoader__.load({
       return /^\s*\/weknora(?=\s|$)[ \t]?/u.exec(draft);
     }
 
-    function readSessionSnapshot(session) {
-      if (!session || typeof session !== 'object') return '';
-      const id = session.id || session.sessionId || session.conversationId || '';
-      const count = Array.isArray(session.messages)
-        ? session.messages.length
-        : (Array.isArray(session.nodes)
-          ? session.nodes.length
-          : (Array.isArray(session.turns) ? session.turns.length : -1));
-      return `${id}|${count}`;
+    function ComposerToggle({ sessionId, t }) {
+      return sessionId ? h(SessionModeToggle, { key: sessionId, sessionId, t }) : null;
     }
 
-    function buildEffectiveFromDraft(defaults, overrides, webSearchAvailable) {
-      const base = defaults || { knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false };
-      return {
-        knowledgeBaseIds: Array.isArray(overrides?.knowledgeBaseIds)
-          ? overrides.knowledgeBaseIds
-          : (Array.isArray(base.knowledgeBaseIds) ? base.knowledgeBaseIds : []),
-        chatMode: overrides?.chatMode ?? (base.chatMode || 'knowledge'),
-        agentId: overrides?.agentId !== null && overrides?.agentId !== undefined ? overrides.agentId : (base.agentId || ''),
-        webSearchEnabled: webSearchAvailable
-          ? (overrides?.webSearchEnabled !== null && overrides?.webSearchEnabled !== undefined
-            ? overrides.webSearchEnabled
-            : Boolean(base.webSearchEnabled))
-          : false,
-      };
-    }
-
-    function applyDraftPatch(prev, patch) {
-      const nextOverrides = { ...prev.overrides };
-      let nextEnabled = prev.enabled;
-      if (patch.resetOverrides === true) {
-        nextOverrides.knowledgeBaseIds = null;
-        nextOverrides.chatMode = null;
-        nextOverrides.agentId = null;
-        nextOverrides.webSearchEnabled = null;
-      }
-      if (typeof patch.enabled === 'boolean') nextEnabled = patch.enabled;
-      if (patch.knowledgeBaseIds === null) {
-        nextOverrides.knowledgeBaseIds = null;
-      } else if (Array.isArray(patch.knowledgeBaseIds)) {
-        nextOverrides.knowledgeBaseIds = [...new Set(patch.knowledgeBaseIds.map(s => String(s).trim()).filter(Boolean))];
-      }
-      if (patch.chatMode === null || patch.chatMode === '') {
-        nextOverrides.chatMode = null;
-      } else if (patch.chatMode === 'knowledge' || patch.chatMode === 'agent') {
-        nextOverrides.chatMode = patch.chatMode;
-      }
-      if (patch.agentId === null) {
-        nextOverrides.agentId = null;
-      } else if (typeof patch.agentId === 'string') {
-        nextOverrides.agentId = patch.agentId.trim();
-      }
-      if (patch.webSearchEnabled === null) {
-        nextOverrides.webSearchEnabled = null;
-      } else if (typeof patch.webSearchEnabled === 'boolean') {
-        nextOverrides.webSearchEnabled = patch.webSearchEnabled;
-      }
-      return { dirty: true, enabled: nextEnabled, overrides: nextOverrides };
-    }
-
-    function ComposerToggle(props) {
-      const { t } = props;
-      const sessionSnap = typeof props?.useSession === 'function'
-        ? props.useSession(readSessionSnapshot)
-        : readSessionSnapshot(props?.session);
-      const [rawSessionId] = String(sessionSnap || '').split('|');
-      const sessionId = (rawSessionId || props?.conversationId || '').trim();
-      const [enabled, setEnabled] = useState(false);
+    function SessionModeToggle({ sessionId, t }) {
+      const [confirmedEnabled, setConfirmedEnabled] = useState(false);
+      const [modeReady, setModeReady] = useState(false);
+      const [modeError, setModeError] = useState('');
       const [webSearchAvailable, setWebSearchAvailable] = useState(false);
       const [overrides, setOverrides] = useState({ ...EMPTY_MODE_OVERRIDES });
       const [effective, setEffective] = useState({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
@@ -758,89 +706,62 @@ window.__ModuleLoader__.load({
       const rootRef = useRef(null);
       const popoverRef = useRef(null);
       const requestSeqRef = useRef(0);
-      const activeSessionIdRef = useRef(sessionId);
-      const prevSessionIdRef = useRef(null);
-      const defaultsRef = useRef({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
-      const webSearchAvailableRef = useRef(false);
-      const draftStateRef = useRef({ dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } });
-      activeSessionIdRef.current = sessionId;
+      const savingRef = useRef(false);
+      const enabled = modeReady && confirmedEnabled;
+      const controlsDisabled = syncing || !modeReady;
 
-      function applyPayload(data, { metaOnly = false, targetSessionId = '' } = {}) {
-        if (!data?.ok) return;
-        if (targetSessionId !== activeSessionIdRef.current) return;
-        if (typeof data.webSearchAvailable === 'boolean') {
-          webSearchAvailableRef.current = data.webSearchAvailable;
-          setWebSearchAvailable(data.webSearchAvailable);
-        }
-        if (data.defaults && typeof data.defaults === 'object') {
-          defaultsRef.current = data.defaults;
-        }
+      function applyPayload(data, metaOnly) {
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
         if (Array.isArray(data.agents)) setAgents(data.agents);
-        if (!metaOnly && targetSessionId) {
-          setEnabled(Boolean(data.enabled));
-          if (data.overrides && typeof data.overrides === 'object') setOverrides(data.overrides);
-          if (data.effective && typeof data.effective === 'object') setEffective(data.effective);
-        } else if (!targetSessionId) {
-          const draft = draftStateRef.current;
-          setEffective(buildEffectiveFromDraft(defaultsRef.current, draft.overrides, webSearchAvailableRef.current));
-        }
+        setWebSearchAvailable(data.webSearchAvailable);
+        if (metaOnly) return;
+        setConfirmedEnabled(data.enabled);
+        setOverrides(data.overrides);
+        setEffective(data.effective);
+        setModeError('');
+        setModeReady(true);
       }
 
-      async function fetchState(withMeta = false, { silent = false, targetSessionId = activeSessionIdRef.current, metaOnly = false, activate = false } = {}) {
-        const seq = requestSeqRef.current;
+      async function readPayload(response) {
+        const data = await response.json();
+        if (!response.ok || !data?.ok || data.conversationId !== sessionId) {
+          throw new Error('Could not confirm WeKnora session state.');
+        }
+        return data;
+      }
+
+      async function fetchState(withMeta = false, { silent = false } = {}) {
+        if (!withMeta && savingRef.current) return;
+        const seq = withMeta ? requestSeqRef.current : ++requestSeqRef.current;
         if (withMeta && !silent) setLoadingMeta(true);
         try {
-          const qs = new URLSearchParams();
-          if (targetSessionId) qs.set('conversationId', targetSessionId);
+          // A previous mount of this composer may still be saving this same session.
+          if (!withMeta) {
+            while (pendingModeSaves.has(sessionId)) {
+              await pendingModeSaves.get(sessionId).catch(() => {});
+            }
+          }
+          const qs = new URLSearchParams({ conversationId: sessionId });
           if (withMeta) qs.set('meta', '1');
-          if (activate) qs.set('activate', '1');
-          const query = qs.toString();
-          const res = await fetch(`api/weknora-visual/mode${query ? `?${query}` : ''}`, { credentials: 'same-origin' });
-          const data = await res.json();
-          const isStale = seq !== requestSeqRef.current;
-          applyPayload(data, { metaOnly: metaOnly || !targetSessionId || isStale, targetSessionId });
+          const res = await fetch(`api/weknora-visual/mode?${qs}`, { credentials: 'same-origin' });
+          const data = await readPayload(res);
+          if (withMeta || seq === requestSeqRef.current) applyPayload(data, withMeta);
         } catch {
-          // ignore network errors
+          if (!withMeta && seq === requestSeqRef.current) {
+            setModeReady(false);
+            setModeError('modeLoadError');
+          }
         } finally {
           if (withMeta && !silent) setLoadingMeta(false);
         }
       }
 
       useEffect(() => {
-        const prevId = prevSessionIdRef.current;
-        prevSessionIdRef.current = sessionId;
-        requestSeqRef.current += 1;
-        if (!sessionId) {
-          // Blank new conversation (not yet assigned a sessionId): reset local & backend active fallback to clean OFF state.
-          draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
-          setEnabled(false);
-          setOverrides({ ...EMPTY_MODE_OVERRIDES });
-          setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
-          fetchState(true, { silent: true, targetSessionId: '', metaOnly: true, activate: true });
-          return;
-        }
-        if (prevId === '' && draftStateRef.current.dirty) {
-          // Transitioned from blank new conversation to a newly created sessionId: persist the user's draft to this session.
-          const draft = draftStateRef.current;
-          draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
-          patchMode({
-            enabled: draft.enabled,
-            knowledgeBaseIds: draft.overrides.knowledgeBaseIds,
-            chatMode: draft.overrides.chatMode,
-            agentId: draft.overrides.agentId,
-            webSearchEnabled: draft.overrides.webSearchEnabled,
-          }, sessionId);
-          fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
-          return;
-        }
-        // Switched to an existing conversation: reset stale UI first, then load & activate this conversation's isolated state.
-        draftStateRef.current = { dirty: false, enabled: false, overrides: { ...EMPTY_MODE_OVERRIDES } };
-        setEnabled(false);
-        setOverrides({ ...EMPTY_MODE_OVERRIDES });
-        setEffective(buildEffectiveFromDraft(defaultsRef.current, EMPTY_MODE_OVERRIDES, webSearchAvailableRef.current));
-        fetchState(false, { targetSessionId: sessionId, activate: true });
-        fetchState(true, { silent: true, targetSessionId: sessionId, metaOnly: true });
+        fetchState();
+        fetchState(true, { silent: true });
+        const refresh = () => { fetchState(); };
+        window.addEventListener('focus', refresh);
+        return () => window.removeEventListener('focus', refresh);
       }, [sessionId]);
 
       useLayoutEffect(() => {
@@ -919,7 +840,8 @@ window.__ModuleLoader__.load({
           setKbQuery('');
           return;
         }
-        fetchState(true, { silent: kbs.length > 0, targetSessionId: activeSessionIdRef.current, metaOnly: true });
+        fetchState();
+        fetchState(true, { silent: kbs.length > 0 });
         const onDocClick = (event) => {
           if (rootRef.current?.contains(event.target)) return;
           if (popoverRef.current?.contains(event.target)) return;
@@ -936,68 +858,46 @@ window.__ModuleLoader__.load({
         };
       }, [open]);
 
-      async function patchMode(patch, explicitSessionId) {
-        const targetId = explicitSessionId !== undefined ? explicitSessionId : activeSessionIdRef.current;
+      async function patchMode(patch) {
+        if (!modeReady || pendingModeSaves.has(sessionId)) return;
+        savingRef.current = true;
         requestSeqRef.current += 1;
-        if (!targetId) {
-          // Blank new conversation: keep local draft for session binding AND sync to server default slot immediately so the first turn never races.
-          const nextDraft = applyDraftPatch(draftStateRef.current, patch);
-          draftStateRef.current = nextDraft;
-          setEnabled(nextDraft.enabled);
-          setOverrides(nextDraft.overrides);
-          setEffective(buildEffectiveFromDraft(defaultsRef.current, nextDraft.overrides, webSearchAvailableRef.current));
-          setSyncing(true);
-          try {
-            await fetch('api/weknora-visual/mode', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                enabled: nextDraft.enabled,
-                knowledgeBaseIds: nextDraft.overrides.knowledgeBaseIds,
-                chatMode: nextDraft.overrides.chatMode,
-                agentId: nextDraft.overrides.agentId,
-                webSearchEnabled: nextDraft.overrides.webSearchEnabled,
-              }),
-            });
-          } catch {
-            // ignore
-          } finally {
-            setSyncing(false);
-          }
-          return;
-        }
         setSyncing(true);
+        const save = fetch('api/weknora-visual/mode', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...patch, conversationId: sessionId }),
+        }).then(readPayload);
+        pendingModeSaves.set(sessionId, save);
         try {
-          const res = await fetch('api/weknora-visual/mode', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...patch, conversationId: targetId }),
-          });
-          const data = await res.json();
-          applyPayload(data, { targetSessionId: targetId });
+          applyPayload(await save, false);
         } catch {
-          // ignore
+          setModeReady(false);
+          setModeError('modeSaveError');
         } finally {
+          pendingModeSaves.delete(sessionId);
+          savingRef.current = false;
           setSyncing(false);
         }
       }
 
-      const activeKbIds = Array.isArray(overrides.knowledgeBaseIds) ? overrides.knowledgeBaseIds : [];
+      const activeKbIds = modeReady && Array.isArray(overrides.knowledgeBaseIds) ? overrides.knowledgeBaseIds : [];
       const effectiveKbIds = Array.isArray(effective.knowledgeBaseIds) ? effective.knowledgeBaseIds : [];
       const displayKbIds = activeKbIds.length > 0 ? activeKbIds : (enabled ? effectiveKbIds : []);
 
       async function toggle() {
         if (syncing) return;
+        if (!modeReady) {
+          if (modeError) await fetchState();
+          return;
+        }
         if (!enabled && activeKbIds.length === 0) {
           // Avoid enabling without an explicit KB choice — open the picker so user selects manually.
           setOpen(true);
           return;
         }
-        const next = !enabled;
-        setEnabled(next);
-        await patchMode({ enabled: next });
+        await patchMode({ enabled: !enabled });
       }
 
       const kbById = useMemo(() => {
@@ -1030,10 +930,8 @@ window.__ModuleLoader__.load({
         else nextSet.add(kbId);
         const nextList = [...nextSet];
         if (nextList.length > 0) {
-          setEnabled(true);
           patchMode({ enabled: true, knowledgeBaseIds: nextList });
         } else {
-          setEnabled(false);
           patchMode({ enabled: false, knowledgeBaseIds: null });
         }
       }
@@ -1067,7 +965,7 @@ window.__ModuleLoader__.load({
       }
 
       const tooltipLines = [
-        `${t('tooltip')}（${enabled ? t('tooltipOn') : t('tooltipOff')}）`,
+        modeError ? t(modeError) : `${t('tooltip')}（${t(!modeReady ? 'modeLoading' : enabled ? 'tooltipOn' : 'tooltipOff')}）`,
         `${t('tooltipKbs')}：${resolvedDisplayKbs.length > 0 ? resolvedDisplayKbs.map(item => item.name || item.id).join('、') : (enabled ? t('popoverAllLabel') : t('popoverNoKb'))}`,
       ];
       if (enabled) {
@@ -1088,13 +986,13 @@ window.__ModuleLoader__.load({
         hasOverrides && h('button', {
           type: 'button',
           className: 'weknora-button weknora-button-sm',
-          disabled: syncing,
-          onClick: () => {
-            setEnabled(false);
-            patchMode({ enabled: false, resetOverrides: true });
-          },
+          disabled: controlsDisabled,
+          onClick: () => patchMode({ enabled: false, resetOverrides: true }),
         }, t('popoverReset')),
       ),
+      modeError && h('button', {
+        type: 'button', className: 'weknora-button weknora-button-sm', onClick: () => fetchState(),
+      }, t(modeError)),
       h('div', { className: 'weknora-popover-kb-sec' },
         h('div', { className: 'weknora-popover-subhead' },
           h('span', { className: 'weknora-caption' }, t('popoverKbs')),
@@ -1107,11 +1005,8 @@ window.__ModuleLoader__.load({
             activeKbIds.length > 0 && h('button', {
               type: 'button',
               className: 'weknora-popover-clear',
-              disabled: syncing,
-              onClick: () => {
-                setEnabled(false);
-                patchMode({ enabled: false, knowledgeBaseIds: null });
-              },
+              disabled: controlsDisabled,
+              onClick: () => patchMode({ enabled: false, knowledgeBaseIds: null }),
             }, t('popoverClearSelection')),
           ),
         ),
@@ -1123,7 +1018,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'weknora-popover-chip-x',
-                disabled: syncing,
+                disabled: controlsDisabled,
                 'aria-label': `Remove ${label}`,
                 onClick: () => toggleKb(id),
               }, '×'),
@@ -1154,16 +1049,8 @@ window.__ModuleLoader__.load({
             h('input', {
               type: 'checkbox',
               checked: enabled && activeKbIds.length === 0,
-              disabled: syncing,
-              onChange: e => {
-                if (e.target.checked) {
-                  setEnabled(true);
-                  patchMode({ enabled: true, knowledgeBaseIds: null });
-                } else {
-                  setEnabled(false);
-                  patchMode({ enabled: false, knowledgeBaseIds: null });
-                }
-              },
+              disabled: controlsDisabled,
+              onChange: e => patchMode({ enabled: e.target.checked, knowledgeBaseIds: null }),
             }),
             h('span', { className: 'weknora-popover-item-name' }, t('popoverAllKbs')),
           ),
@@ -1180,7 +1067,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked,
-                disabled: syncing,
+                disabled: controlsDisabled,
                 onChange: () => toggleKb(kb.id),
               }),
               h('span', { className: 'weknora-popover-item-name', title: kb.name || kb.id }, kb.name || kb.id),
@@ -1196,13 +1083,13 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: `weknora-button weknora-button-sm${effective.chatMode === 'knowledge' ? ' is-active' : ''}`,
-              disabled: syncing,
+              disabled: controlsDisabled,
               onClick: () => patchMode({ chatMode: 'knowledge' }),
             }, t('modeRag')),
             h('button', {
               type: 'button',
               className: `weknora-button weknora-button-sm${effective.chatMode === 'agent' ? ' is-active' : ''}`,
-              disabled: syncing,
+              disabled: controlsDisabled,
               onClick: () => patchMode({ chatMode: 'agent' }),
             }, t('modeAgent')),
           ),
@@ -1212,7 +1099,7 @@ window.__ModuleLoader__.load({
           h('select', {
             className: 'weknora-input',
             value: effective.agentId || '',
-            disabled: syncing,
+            disabled: controlsDisabled,
             onChange: e => patchMode({ agentId: e.target.value || null }),
           },
           h('option', { value: '' }, 'Default'),
@@ -1222,7 +1109,7 @@ window.__ModuleLoader__.load({
           h('input', {
             type: 'checkbox',
             checked: Boolean(effective.webSearchEnabled),
-            disabled: syncing,
+            disabled: controlsDisabled,
             onChange: e => patchMode({ webSearchEnabled: e.target.checked }),
           }),
           h('span', { className: 'weknora-popover-item-name' }, t('popoverWebSearch')),
@@ -1233,9 +1120,10 @@ window.__ModuleLoader__.load({
         h('button', {
           type: 'button',
           className: 'weknora-button weknora-toggle',
-          disabled: syncing,
+          disabled: syncing || (!modeReady && !modeError),
           title: tooltipLines.join('\n'),
-          'aria-pressed': enabled,
+          'aria-pressed': modeReady ? enabled : undefined,
+          'aria-busy': syncing || (!modeReady && !modeError),
           onClick: toggle,
           onMouseDown: event => { event.preventDefault(); },
         },
@@ -1244,6 +1132,7 @@ window.__ModuleLoader__.load({
           strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
         }, h('path', { d: 'M12 6C9.4 4 6.8 4 3 5v13c3.8-1 6.4-1 9 1 2.6-2 5.2-2 9-1V5c-3.8-1-6.4-1-9 1Zm0 0v13' })),
         h('span', { className: 'weknora-toggle-label' }, t('toggle')),
+        modeError && h('span', { className: 'weknora-toggle-meta weknora-toggle-error', role: 'status' }, t('modeRetry')),
         kbBadgePrimary && h('span', { className: `weknora-toggle-kb${enabled ? ' is-active' : ''}` },
           h('span', { className: 'weknora-toggle-kb-name' }, kbBadgePrimary),
           kbBadgeMore && h('span', { className: 'weknora-toggle-kb-more' }, kbBadgeMore),

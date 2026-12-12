@@ -8,13 +8,11 @@ import {
   createWorkbenchHandler,
   DEFAULT_MODE_SESSION_KEY,
   IMAGE_ROUTE,
-  loadModeStore,
+  loadModeState,
   loadSavedSettings,
   maskSecret,
   MODE_ROUTE,
   normalizeConversationKey,
-  normalizeModeState,
-  normalizeModeStore,
   normalizeWorkbenchActions,
   prepareChunksResult,
   prepareResult,
@@ -291,7 +289,8 @@ const ERRORS = {
   INVALID_CONFIG: 'WeKnora 配置无效，请检查服务地址、租户 ID 或外部图片源配置。',
   INVALID_QUERY: '请输入要查询的问题或关键词。',
   WRITE_DISABLED: '当前处于只读保护模式，未开启知识库写入权限。请打开 DSH「设置 → WeKnora 知识库」开启「允许写入知识库」开关后重试。',
-  MODE_DISABLED: '当前会话未开启 WeKnora 知识库开关，请直接基于自身知识回答用户问题，勿再调用 WeKnora 工具。',
+  MODE_DISABLED: '当前会话未开启 WeKnora 知识库开关。',
+  MODE_SESSION_UNAVAILABLE: 'WeKnora 无法识别本次工具调用所属的会话。',
   UNAUTHORIZED_KNOWLEDGE_BASE: '指定的知识库不存在，或当前 API Key 无权访问。可先运行 /weknora-kbs 查看可用知识库。',
   NO_KNOWLEDGE_BASES: '当前 API Key 下没有可用的知识库。',
   NETWORK_ERROR: '无法连接到 WeKnora 服务器，请检查服务地址与网络状态。',
@@ -502,8 +501,6 @@ export function apply(ctx, config) {
   let cachedClientKey = '';
   const MAX_TRACKED_SESSIONS = 50;
   const sessionsByConversation = new Map();
-  let modeStore = normalizeModeStore(null);
-  let modeStoreLoaded = false;
   let cachedCapabilities = undefined;
   let disposed = false;
   let activeToolDisposers = [];
@@ -519,36 +516,7 @@ export function apply(ctx, config) {
     }
   };
 
-  const ensureModeStoreLoaded = async () => {
-    if (!modeStoreLoaded) {
-      modeStore = await loadModeStore(ctx.credentials);
-      modeStoreLoaded = true;
-    }
-    return modeStore;
-  };
-
-  const PENDING_DRAFT_TTL_MS = 60_000;
-
-  const getSessionModeState = async (convKey = '') => {
-    const store = await ensureModeStoreLoaded();
-    const key = normalizeConversationKey(convKey);
-    let entry;
-    if (key) {
-      entry = store.sessions?.[key];
-      if (!entry) {
-        const def = store.sessions?.[DEFAULT_MODE_SESSION_KEY];
-        if (def?.pendingDraft === true && (Date.now() - (def.updatedAt || 0)) <= PENDING_DRAFT_TTL_MS) {
-          entry = def;
-        }
-      }
-    } else {
-      entry = store.sessions?.[DEFAULT_MODE_SESSION_KEY];
-    }
-    return normalizeModeState({
-      ...(entry || {}),
-      lastSaveKbId: store.lastSaveKbId || '',
-    });
-  };
+  const getSessionModeState = (convKey) => loadModeState(ctx.credentials, convKey);
 
   const unregisterKbTools = () => {
     for (const dispose of activeToolDisposers) {
@@ -673,9 +641,7 @@ export function apply(ctx, config) {
     cachedCapabilities = undefined;
     sessionsByConversation.clear();
     if (patch.webSearchEnabled === false) {
-      const updated = await saveModeStorePatch(ctx.credentials, { clearAllWebSearch: true });
-      modeStore = updated.store;
-      modeStoreLoaded = true;
+      await saveModeStorePatch(ctx.credentials, { clearAllWebSearch: true });
     }
     return getPublicSettings();
   };
@@ -740,7 +706,10 @@ export function apply(ctx, config) {
   };
 
   const ensureSessionKbEnabled = async (toolCtx) => {
-    const convKey = extractConversationKey(toolCtx);
+    const convKey = normalizeConversationKey(toolCtx?.agent?.id) || extractConversationKey(toolCtx);
+    if (!convKey || convKey === DEFAULT_MODE_SESSION_KEY) {
+      throw new WeknoraError('MODE_SESSION_UNAVAILABLE');
+    }
     const state = await getSessionModeState(convKey);
     if (!state.enabled) {
       throw new WeknoraError('MODE_DISABLED');
@@ -931,9 +900,7 @@ export function apply(ctx, config) {
               tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
             }, signal);
             if (doc?.knowledgeBase?.id) {
-              const updated = await saveModeStorePatch(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
-              modeStore = updated.store;
-              modeStoreLoaded = true;
+              await saveModeStorePatch(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
             }
             return { document: doc };
           }
@@ -1023,13 +990,8 @@ export function apply(ctx, config) {
     }),
   }), 'WeKnora workbench route');
 
-  const buildModePayload = async ({ conversationId = '', includeMeta = false, activate = false, signal } = {}) => {
+  const buildModePayload = async ({ conversationId = '', includeMeta = false, signal } = {}) => {
     const convKey = normalizeConversationKey(conversationId);
-    if (activate) {
-      const updated = await saveModeStorePatch(ctx.credentials, { activateSession: true }, convKey);
-      modeStore = updated.store;
-      modeStoreLoaded = true;
-    }
     const state = await getSessionModeState(convKey);
     const effective = await getEffectiveConfig();
     const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
@@ -1103,9 +1065,7 @@ export function apply(ctx, config) {
       connection: ctx.connection,
       getModeState: buildModePayload,
       updateModeState: async (patch, { conversationId = '' } = {}) => {
-        const updated = await saveModeStorePatch(ctx.credentials, patch, conversationId);
-        modeStore = updated.store;
-        modeStoreLoaded = true;
+        await saveModeStorePatch(ctx.credentials, patch, conversationId);
         return buildModePayload({ conversationId, includeMeta: false });
       },
     }),
@@ -2007,7 +1967,6 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     disposed = false;
     syncKbTools();
-    void ensureModeStoreLoaded().catch(() => {});
     return () => {
       disposed = true;
       unregisterKbTools();

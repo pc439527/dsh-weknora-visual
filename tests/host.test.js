@@ -149,7 +149,8 @@ test('serves only authenticated browser image requests with a valid image token'
 
 test('persists and resets runtime mode state safely', async () => {
   const credentials = credentialStore();
-  const initial = await loadModeState(credentials);
+  const sessionId = 'conv-mode';
+  const initial = await loadModeState(credentials, sessionId);
   assert.deepEqual(initial, {
     enabled: false,
     knowledgeBaseIds: null,
@@ -166,7 +167,7 @@ test('persists and resets runtime mode state safely', async () => {
     agentId: ' ops-bot ',
     webSearchEnabled: true,
     lastSaveKbId: ' kb-2 ',
-  });
+  }, sessionId);
   assert.deepEqual(saved, {
     enabled: true,
     knowledgeBaseIds: ['kb-1', 'kb-2'],
@@ -175,10 +176,10 @@ test('persists and resets runtime mode state safely', async () => {
     webSearchEnabled: true,
     lastSaveKbId: 'kb-2',
   });
-  assert.deepEqual(await loadModeState(credentials), saved);
+  assert.deepEqual(await loadModeState(credentials, sessionId), saved);
 
   // Invalid chatMode is ignored; resetOverrides clears overrides while keeping enabled and lastSaveKbId.
-  const reset = await saveModeState(credentials, { chatMode: 'invalid', resetOverrides: true });
+  const reset = await saveModeState(credentials, { chatMode: 'invalid', resetOverrides: true }, sessionId);
   assert.deepEqual(reset, {
     enabled: true,
     knowledgeBaseIds: null,
