@@ -749,3 +749,122 @@ test('uses the Harness agent session ID regardless of navigation, unrelated writ
     globalThis.fetch = origFetch;
   }
 });
+
+test('injects per-session WeKnora priority retrieval rules via systemPrompt.context and system-prompt/assemble', async () => {
+  const registeredRoutes = new Map();
+  const registeredContexts = [];
+  const assembleListeners = [];
+  const records = new Map();
+  const browserPeer = {};
+
+  const ctx = {
+    effect(fn) { return fn(); },
+    credentials: {
+      async resolve() { return undefined; },
+      async readRecord(key) { return records.get(key); },
+      async modifyRecord(key, mutate) {
+        const next = mutate(records.get(key));
+        if (next !== undefined) records.set(key, next);
+      },
+    },
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+      fetch: { register(route) { registeredRoutes.set(route.path, route); } },
+    },
+    commands: { register() {} },
+    tools: { register() { return () => {}; } },
+    systemPrompt: {
+      context(def) {
+        registeredContexts.push(def);
+        return () => {};
+      },
+    },
+    on(event, listener) {
+      if (event === 'system-prompt/assemble') assembleListeners.push(listener);
+      return () => {};
+    },
+  };
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({
+        success: true,
+        data: [
+          { id: 'kb-pc', name: 'PC9527', type: 'document' },
+          { id: 'kb-oa', name: 'OA', type: 'document' },
+        ],
+      });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  const runAssemble = async (assembleCtx) => {
+    const contextDef = registeredContexts[0];
+    const assembly = {
+      sections: [],
+      contexts: [{ name: contextDef.name, text: contextDef.text(assembleCtx), interpolate: contextDef.interpolate }],
+      variables: {},
+    };
+    for (const listener of assembleListeners) {
+      await listener(assembly, assembleCtx, async () => assembly);
+    }
+    return {
+      assembledText: assembly.contexts.find(c => c.name === 'weknora:mode')?.text ?? '',
+      refreshedText: contextDef.text(assembleCtx),
+    };
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key', webSearchEnabled: true }));
+    assert.equal(registeredContexts.length, 1);
+    assert.equal(registeredContexts[0].name, 'weknora:mode');
+    assert.equal(registeredContexts[0].required, true);
+    assert.equal(registeredContexts[0].interpolate, false);
+    assert.equal(assembleListeners.length, 1);
+
+    const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+    const saveMode = (body) => modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+
+    // Clean conversation (never enabled) contributes empty string (zero prompt noise).
+    const clean = await runAssemble({ agent: { id: 'conv-clean' } });
+    assert.equal(clean.assembledText, '');
+    assert.equal(clean.refreshedText, '');
+
+    // Enabling WeKnora for conv-pc injects priority retrieval guidance naming PC9527 and .docx rule.
+    await saveMode({ conversationId: 'conv-pc', enabled: true, knowledgeBaseIds: ['kb-pc'] });
+    const onPc = await runAssemble({ agent: { id: 'conv-pc' } });
+    assert.match(onPc.assembledText, /WeKnora 知识库模式：已开启/);
+    assert.match(onPc.assembledText, /目标知识库：PC9527/);
+    assert.match(onPc.assembledText, /\.docx/);
+    assert.match(onPc.assembledText, /weknora_search/);
+    assert.equal(onPc.refreshedText, onPc.assembledText);
+
+    // Other clean conversation remains unaffected.
+    const cleanStill = await runAssemble({ agent: { id: 'conv-clean' } });
+    assert.equal(cleanStill.assembledText, '');
+
+    // Switching KB and chatMode updates runtime-context immediately.
+    await saveMode({ conversationId: 'conv-pc', enabled: true, knowledgeBaseIds: ['kb-oa'], chatMode: 'agent' });
+    const switched = await runAssemble({ agent: { id: 'conv-pc' } });
+    assert.match(switched.assembledText, /目标知识库：OA/);
+    assert.match(switched.assembledText, /智能体 \(Agent\)/);
+
+    // Turning OFF conv-pc emits an explicit turn-off notice so the model resumes ordinary chat.
+    await saveMode({ conversationId: 'conv-pc', enabled: false });
+    const turnedOff = await runAssemble({ agent: { id: 'conv-pc' } });
+    assert.match(turnedOff.assembledText, /WeKnora 知识库模式：已关闭/);
+    assert.equal(turnedOff.refreshedText, turnedOff.assembledText);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

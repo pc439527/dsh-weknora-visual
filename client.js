@@ -662,222 +662,6 @@ window.__ModuleLoader__.load({
       };
     }
 
-    const WEKNORA_COMMAND_PREFIX = '/weknora';
-
-    function quoteCliToken(value) {
-      const str = String(value ?? '').trim();
-      if (!str) return '';
-      if (!/[\s"'\\]/u.test(str)) return str;
-      return `"${str.replace(/["\\]/gu, '')}"`;
-    }
-
-    /**
-     * Build the managed `/weknora ... ` composer prefix reflecting the session's
-     * active quick-scope overrides so submitting the composer deterministically
-     * invokes `/weknora` against the selected knowledge base(s) and options.
-     */
-    function buildWeKnoraCommandPrefix({ overrides = null, effective = null, kbs = [], webSearchAvailable = false } = {}) {
-      const parts = [WEKNORA_COMMAND_PREFIX];
-      const ov = overrides && typeof overrides === 'object' ? overrides : {};
-      const eff = effective && typeof effective === 'object' ? effective : {};
-      const kbList = Array.isArray(kbs) ? kbs : [];
-
-      const activeKbIds = Array.isArray(ov.knowledgeBaseIds)
-        ? [...new Set(ov.knowledgeBaseIds.map(id => String(id ?? '').trim()).filter(Boolean))]
-        : [];
-
-      if (activeKbIds.length > 0) {
-        const kbById = new Map(kbList.map(kb => [kb.id, kb]));
-        const nameCounts = new Map();
-        for (const kb of kbList) {
-          const n = typeof kb?.name === 'string' ? kb.name.trim().toLowerCase() : '';
-          if (n) nameCounts.set(n, (nameCounts.get(n) || 0) + 1);
-        }
-        const tokens = activeKbIds.map(id => {
-          const kb = kbById.get(id);
-          const rawName = typeof kb?.name === 'string' ? kb.name.trim() : '';
-          const safeName = rawName
-            && !/[,;"'\r\n\\]/u.test(rawName)
-            && (nameCounts.get(rawName.toLowerCase()) || 0) <= 1;
-          return safeName ? rawName : id;
-        });
-        const joined = tokens.join(',');
-        parts.push('--kb', quoteCliToken(joined));
-      }
-
-      const effectiveMode = ov.chatMode ?? eff.chatMode;
-      const overrideAgentId = typeof ov.agentId === 'string' ? ov.agentId.trim() : '';
-      if (overrideAgentId && effectiveMode === 'agent') {
-        parts.push('--agent', quoteCliToken(overrideAgentId));
-      } else if (ov.chatMode === 'agent' || ov.chatMode === 'knowledge') {
-        parts.push('--mode', ov.chatMode);
-      }
-
-      if (webSearchAvailable && typeof ov.webSearchEnabled === 'boolean') {
-        parts.push(ov.webSearchEnabled ? '--web' : '--no-web');
-      }
-
-      return `${parts.join(' ')} `;
-    }
-
-    /**
-     * Parse a leading `/weknora` command and any managed scope flags
-     * (`--kb`/`-k`, `--mode`, `--agent`, `--web`, `--no-web`) from a composer draft,
-     * leaving user-specified flags (e.g. `--session`, `--new`, `--tag`) and question text untouched.
-     */
-    function parseWeKnoraDraftPrefix(draft) {
-      const text = typeof draft === 'string' ? draft : '';
-      const cmdMatch = /^([ \t]*)\/weknora(?=\s|$)([ \t]*)/u.exec(text);
-      if (!cmdMatch) {
-        return {
-          hasCommand: false,
-          start: 0,
-          cmdEnd: 0,
-          end: 0,
-          prefix: '',
-          rest: text,
-          isEmptyQuery: text.trim().length === 0,
-        };
-      }
-      const start = cmdMatch[1].length;
-      const cmdEnd = start + WEKNORA_COMMAND_PREFIX.length;
-      let cursor = cmdMatch[0].length;
-
-      while (cursor < text.length) {
-        const slice = text.slice(cursor);
-        const flagMatch = /^(?:(?:--kb|-k)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)|--mode(?:=|\s+)(?:knowledge|agent)|--agent(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)|--(?:no-)?web)(?:[ \t]+|$)/iu.exec(slice);
-        if (!flagMatch) break;
-        cursor += flagMatch[0].length;
-      }
-
-      const rest = text.slice(cursor);
-      return {
-        hasCommand: true,
-        start,
-        cmdEnd,
-        end: cursor,
-        prefix: text.slice(start, cursor),
-        rest,
-        isEmptyQuery: rest.trim().length === 0,
-      };
-    }
-
-    /**
-     * Treat a composer containing only an empty `/weknora [scope flags]` prefix
-     * as empty of user draft text so card restore/follow-up buttons remain usable.
-     */
-    function isWeKnoraComposerEmpty(input) {
-      if (!input || typeof input !== 'object') return false;
-      const draft = typeof input.draft === 'string' ? input.draft : '';
-      if (draft === '') return true;
-      const claimedWeKnora = input.phase === 'claimed' && input.claim?.name === 'weknora';
-      const plain = input.phase === 'plain' && !input.claim;
-      if (!claimedWeKnora && !plain) return false;
-      const parsed = parseWeKnoraDraftPrefix(draft);
-      return parsed.hasCommand && parsed.isEmptyQuery;
-    }
-
-    /**
-     * Compute the exact `inputActions.insertText(text, { start, end, draftRev })`
-     * edit for applying, removing, or replacing a `/weknora` command prefix,
-     * properly accounting for DSH's 1-coordinate claimed command chip.
-     */
-    function computeWeKnoraInsertEdit(input, action, targetText = `${WEKNORA_COMMAND_PREFIX} `, busy = false) {
-      if (!input || typeof input !== 'object' || busy) return null;
-      if ((input.attachmentIds?.length ?? 0) > 0 || (input.occurrences?.length ?? 0) > 0) return null;
-
-      const draft = typeof input.draft === 'string' ? input.draft : '';
-      const draftRev = input.draftRev;
-      const claimed = input.phase === 'claimed' && input.claim?.name === 'weknora';
-      const plain = input.phase === 'plain' && !input.claim;
-      if (!claimed && !plain) return null;
-
-      const parsed = parseWeKnoraDraftPrefix(draft);
-      if (claimed && (!parsed.hasCommand || parsed.start !== 0)) return null;
-
-      if (action === 'apply') {
-        const desired = typeof targetText === 'string' && targetText.startsWith(WEKNORA_COMMAND_PREFIX)
-          ? targetText
-          : `${WEKNORA_COMMAND_PREFIX} `;
-        if (claimed) {
-          const targetTail = desired.slice(WEKNORA_COMMAND_PREFIX.length);
-          const currentTail = draft.slice(WEKNORA_COMMAND_PREFIX.length, parsed.end);
-          if (currentTail === targetTail) return { noop: true };
-          return {
-            text: targetTail,
-            start: 1,
-            end: 1 + (parsed.end - WEKNORA_COMMAND_PREFIX.length),
-            draftRev,
-          };
-        }
-        if (parsed.hasCommand) {
-          if (parsed.start === 0 && draft.slice(0, parsed.end) === desired) return { noop: true };
-          return {
-            text: desired,
-            start: parsed.start,
-            end: parsed.end,
-            draftRev,
-          };
-        }
-        if (draft.trimStart().startsWith('/')) return null;
-        return {
-          text: desired,
-          start: 0,
-          end: 0,
-          draftRev,
-        };
-      }
-
-      if (action === 'remove') {
-        if (!parsed.hasCommand) return { noop: true };
-        if (claimed) {
-          return {
-            text: '',
-            start: 0,
-            end: 1 + (parsed.end - WEKNORA_COMMAND_PREFIX.length),
-            draftRev,
-          };
-        }
-        return {
-          text: '',
-          start: parsed.start,
-          end: parsed.end,
-          draftRev,
-        };
-      }
-
-      if (action === 'replace-empty') {
-        if (!isWeKnoraComposerEmpty(input)) return null;
-        const replacement = typeof targetText === 'string' ? targetText : '';
-        if (!replacement) return null;
-        if (claimed) {
-          const tailEnd = 1 + (draft.length - WEKNORA_COMMAND_PREFIX.length);
-          if (replacement.startsWith(`${WEKNORA_COMMAND_PREFIX} `) || replacement === WEKNORA_COMMAND_PREFIX) {
-            return {
-              text: replacement.slice(WEKNORA_COMMAND_PREFIX.length),
-              start: 1,
-              end: tailEnd,
-              draftRev,
-            };
-          }
-          return {
-            text: replacement,
-            start: 0,
-            end: tailEnd,
-            draftRev,
-          };
-        }
-        return {
-          text: replacement,
-          start: 0,
-          end: draft.length,
-          draftRev,
-        };
-      }
-
-      return null;
-    }
-
     // === src/client/i18n.js ===
     const dictionaries = {
       en: {
@@ -962,7 +746,7 @@ window.__ModuleLoader__.load({
         popoverSearchPlaceholder: 'Search knowledge bases…', popoverSearchEmpty: 'No matching knowledge bases.',
         popoverSelectedCount: 'selected', popoverTotalCount: 'total', popoverClearSelection: 'Clear',
         popoverAllLabel: 'All KBs', popoverNoKb: 'Unselected', popoverPickHint: 'Select knowledge base(s) manually',
-        tooltipOn: 'Enabled (auto-adds /weknora command), click to disable', tooltipOff: 'Disabled, click to enable and insert /weknora',
+        tooltipOn: 'Enabled (prioritizes WeKnora KB in chat), click to disable', tooltipOff: 'Disabled, click to enable WeKnora KB in chat',
         modeLoading: 'Checking WeKnora mode…', modeLoadError: 'Could not read WeKnora mode. Click to retry.',
         modeSaveError: 'Could not confirm the WeKnora change. Click to reload the session state.',
         modeRetry: 'Retry',
@@ -1107,7 +891,7 @@ window.__ModuleLoader__.load({
         popoverSearchPlaceholder: '搜索知识库名称…', popoverSearchEmpty: '未找到匹配的知识库。',
         popoverSelectedCount: '已选', popoverTotalCount: '共', popoverClearSelection: '清空',
         popoverAllLabel: '全部库', popoverNoKb: '未选库', popoverPickHint: '请手动勾选要检索的知识库',
-        tooltipOn: '已开启（自动附加 /weknora 命令），点击关闭', tooltipOff: '当前关闭，点击开启并插入 /weknora 命令',
+        tooltipOn: '已开启（对话优先检索 WeKnora 知识库），点击关闭', tooltipOff: '当前关闭，点击开启知识库优先检索',
         modeLoading: '正在读取当前会话的 WeKnora 状态…', modeLoadError: '无法读取 WeKnora 状态，点击重试。',
         modeSaveError: '无法确认 WeKnora 设置已保存，点击重新读取当前会话状态。',
         modeRetry: '重试',
@@ -1733,23 +1517,10 @@ window.__ModuleLoader__.load({
 
     function ComposerToggle(props) {
       const { sessionId, t } = props || {};
-      return sessionId
-        ? h(SessionModeToggle, {
-          key: sessionId,
-          sessionId,
-          t,
-          inputActions: props?.inputActions,
-          useInput: props?.useInput,
-          useSession: props?.useSession,
-        })
-        : null;
+      return sessionId ? h(SessionModeToggle, { key: sessionId, sessionId, t, inputActions: props?.inputActions, useInput: props?.useInput }) : null;
     }
 
-    function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession }) {
-      const useInputHook = typeof useInput === 'function' ? useInput : () => null;
-      const useSessionHook = typeof useSession === 'function' ? useSession : () => false;
-      const input = useInputHook(value => value);
-      const busy = Boolean(useSessionHook(sessionBusy));
+    function SessionModeToggle({ sessionId, t, inputActions }) {
       const [confirmedEnabled, setConfirmedEnabled] = useState(false);
       const [modeReady, setModeReady] = useState(false);
       const [modeError, setModeError] = useState('');
@@ -1767,70 +1538,8 @@ window.__ModuleLoader__.load({
       const popoverRef = useRef(null);
       const requestSeqRef = useRef(0);
       const savingRef = useRef(false);
-      const inputRef = useRef(input);
-      const busyRef = useRef(busy);
-      const kbsRef = useRef(kbs);
-      const pendingSyncRef = useRef(null);
-      const pendingRearmRef = useRef(false);
-      const initialArmedRef = useRef(false);
-      const lastAutoPrefixRef = useRef('');
-      const prevDraftInfoRef = useRef({ draft: '', hasCommand: false, isEmptyQuery: true });
-      inputRef.current = input;
-      busyRef.current = busy;
-      kbsRef.current = kbs;
       const enabled = modeReady && confirmedEnabled;
       const controlsDisabled = syncing || !modeReady;
-      const currentDraft = typeof input?.draft === 'string' ? input.draft : '';
-      const parsedDraft = useMemo(() => parseWeKnoraDraftPrefix(currentDraft), [currentDraft]);
-
-      function applyComposerAction(action, targetPrefix = '') {
-        if (!inputActions?.insertText) return false;
-        const edit = computeWeKnoraInsertEdit(inputRef.current, action, targetPrefix, busyRef.current);
-        if (!edit) return false;
-        if (edit.noop) {
-          if (action === 'apply') lastAutoPrefixRef.current = targetPrefix;
-          else if (action === 'remove') lastAutoPrefixRef.current = '';
-          return true;
-        }
-        try {
-          const ok = inputActions.insertText(edit.text, {
-            start: edit.start,
-            end: edit.end,
-            draftRev: edit.draftRev,
-          });
-          if (ok) {
-            if (action === 'apply') lastAutoPrefixRef.current = targetPrefix;
-            else if (action === 'remove') lastAutoPrefixRef.current = '';
-          }
-          return Boolean(ok);
-        } catch {
-          return false;
-        }
-      }
-
-      function syncComposerForPayload(data, kbList = kbsRef.current) {
-        if (!data || typeof data !== 'object') return;
-        pendingRearmRef.current = false;
-        if (data.enabled) {
-          const targetPrefix = buildWeKnoraCommandPrefix({
-            overrides: data.overrides,
-            effective: data.effective,
-            kbs: kbList,
-            webSearchAvailable: data.webSearchAvailable,
-          });
-          if (applyComposerAction('apply', targetPrefix)) {
-            pendingSyncRef.current = null;
-          } else {
-            pendingSyncRef.current = { action: 'apply', prefix: targetPrefix };
-          }
-        } else {
-          if (applyComposerAction('remove', '')) {
-            pendingSyncRef.current = null;
-          } else {
-            pendingSyncRef.current = { action: 'remove', prefix: '' };
-          }
-        }
-      }
 
       function applyPayload(data, metaOnly) {
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
@@ -1886,13 +1595,7 @@ window.__ModuleLoader__.load({
           const prompt = ev?.detail?.prompt || (typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : '');
           if (!prompt || !inputActions?.insertText) return;
           try {
-            const edit = computeWeKnoraInsertEdit(inputRef.current, 'replace-empty', prompt, busyRef.current);
-            const inserted = edit
-              ? inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })
-              : inputActions.insertText(prompt, { start: 0, end: 0 });
-            if (inserted) {
-              pendingSyncRef.current = null;
-              pendingRearmRef.current = false;
+            if (inputActions.insertText(prompt, { start: 0, end: 0 })) {
               if (typeof window !== 'undefined') window.__weknoraPendingAskPrompt = null;
             }
           } catch {
@@ -1907,66 +1610,6 @@ window.__ModuleLoader__.load({
           window.removeEventListener('weknora:ask-in-chat', handleAskPrompt);
         };
       }, [sessionId]);
-
-      // Flush any pending prefix sync once composer becomes ready (e.g. after busy state or draftRev race).
-      useEffect(() => {
-        const pending = pendingSyncRef.current;
-        if (!pending || busy) return;
-        if (applyComposerAction(pending.action, pending.prefix)) {
-          pendingSyncRef.current = null;
-        } else if (input) {
-          // Cannot apply (e.g. another slash command or attachment is active); drop stale pending sync.
-          pendingSyncRef.current = null;
-        }
-      }, [input, busy]);
-
-      // On initial session hydration, if WeKnora is already enabled and composer is empty, arm `/weknora` once.
-      useEffect(() => {
-        if (!modeReady || initialArmedRef.current) return;
-        initialArmedRef.current = true;
-        const pendingAsk = typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : null;
-        if (confirmedEnabled && !pendingAsk && currentDraft === '') {
-          const targetPrefix = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-          if (!applyComposerAction('apply', targetPrefix)) {
-            pendingSyncRef.current = { action: 'apply', prefix: targetPrefix };
-          }
-        }
-      }, [modeReady, confirmedEnabled, currentDraft, overrides, effective, kbs, webSearchAvailable]);
-
-      // After submitting a `/weknora <question>` while WeKnora mode stays ON, automatically re-arm
-      // the composer for the next turn without interfering with manual Backspace deletion of the chip.
-      useEffect(() => {
-        const prev = prevDraftInfoRef.current;
-        if (prev.hasCommand && !prev.isEmptyQuery && currentDraft === '' && enabled && !savingRef.current) {
-          pendingRearmRef.current = true;
-        } else if (currentDraft !== '') {
-          pendingRearmRef.current = false;
-        }
-        prevDraftInfoRef.current = {
-          draft: currentDraft,
-          hasCommand: parsedDraft.hasCommand,
-          isEmptyQuery: parsedDraft.isEmptyQuery,
-        };
-
-        if (pendingRearmRef.current && enabled && modeReady && !busy && currentDraft === '' && inputReady(input, busy)) {
-          const pendingAsk = typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : null;
-          if (!pendingAsk) {
-            pendingRearmRef.current = false;
-            const targetPrefix = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-            applyComposerAction('apply', targetPrefix);
-          }
-        }
-      }, [currentDraft, parsedDraft.hasCommand, parsedDraft.isEmptyQuery, enabled, modeReady, busy, input, overrides, effective, kbs, webSearchAvailable]);
-
-      // Once KB metadata loads, upgrade an untouched auto-inserted KB ID token to its readable KB name.
-      useEffect(() => {
-        if (!enabled || !modeReady || busy || kbs.length === 0) return;
-        if (!lastAutoPrefixRef.current || currentDraft !== lastAutoPrefixRef.current) return;
-        const desired = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-        if (desired !== currentDraft) {
-          applyComposerAction('apply', desired);
-        }
-      }, [kbs, enabled, modeReady, busy, currentDraft, overrides, effective, webSearchAvailable]);
 
       useLayoutEffect(() => {
         if (!open) return;
@@ -2075,9 +1718,7 @@ window.__ModuleLoader__.load({
         }).then(readPayload);
         pendingModeSaves.set(sessionId, save);
         try {
-          const saved = await save;
-          applyPayload(saved, false);
-          syncComposerForPayload(saved, Array.isArray(saved.knowledgeBases) ? saved.knowledgeBases : kbsRef.current);
+          applyPayload(await save, false);
         } catch {
           setModeReady(false);
           setModeError('modeSaveError');
@@ -2615,11 +2256,10 @@ window.__ModuleLoader__.load({
         [outcome?.kind, outcome?.text]);
       const restoredDraft = result?.noMatch ? question : `${prefix} ${question}`;
       const restoreLabel = result?.noMatch ? 'regular' : outcome?.kind === 'error' ? 'retry' : 'restore';
-      const inputState = useInput(value => value);
+      const draftExists = useInput(input => input.draft !== '');
+      const draftIsQuestion = useInput(input => input.draft === restoredDraft);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
       const busy = useSession(sessionBusy);
-      const draftEmpty = isWeKnoraComposerEmpty(inputState);
-      const draftExists = !draftEmpty;
-      const draftIsQuestion = inputState?.draft === restoredDraft;
       const [restored, setRestored] = useState(false);
       const [preview, setPreview] = useState(null);
       const [showSave, setShowSave] = useState(false);
@@ -2630,12 +2270,10 @@ window.__ModuleLoader__.load({
       const [savedTarget, setSavedTarget] = useState('');
       const [saveError, setSaveError] = useState('');
       const content = useMemo(() => result && renderMarkdown(result.answer, result.images, t, true), [result, t]);
-      const canRestore = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+      const canRestore = !busy && emptyDraftRevision !== null;
       function insertDraft(text) {
-        if (!text) return;
-        const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', text, busy);
-        if (edit) {
-          setRestored(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+        if (canRestore && text) {
+          setRestored(inputActions.insertText(text, { start: 0, end: 0, draftRev: emptyDraftRevision }));
         }
       }
       function restore() {
@@ -2828,10 +2466,9 @@ window.__ModuleLoader__.load({
 
     function KbsCard({ node, useInput, useSession, inputActions, t }) {
       const outcome = node.outcome;
-      const inputState = useInput(value => value);
       const busy = useSession(sessionBusy);
-      const draftEmpty = isWeKnoraComposerEmpty(inputState);
-      const draftExists = !draftEmpty;
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+      const draftExists = useInput(input => input.draft !== '');
       const [inserted, setInserted] = useState(false);
       const data = useMemo(() => {
         if (outcome?.kind !== 'success') return null;
@@ -2840,11 +2477,10 @@ window.__ModuleLoader__.load({
         return parsed;
       }, [outcome?.kind, outcome?.text]);
 
-      const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+      const canInsert = !busy && emptyDraftRevision !== null;
       function insertCommand(cmd) {
-        const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', cmd, busy);
-        if (!edit) return;
-        setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+        if (!canInsert) return;
+        setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
       }
 
       return h('article', { className: 'weknora-card' },
@@ -2900,8 +2536,8 @@ window.__ModuleLoader__.load({
 
     function DocsCard({ node, useInput, useSession, inputActions, t }) {
       const outcome = node.outcome;
-      const inputState = useInput(value => value);
       const busy = useSession(sessionBusy);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
       const [inserted, setInserted] = useState(false);
       const data = useMemo(() => {
         if (outcome?.kind !== 'success') return null;
@@ -2910,11 +2546,10 @@ window.__ModuleLoader__.load({
         return parsed;
       }, [outcome?.kind, outcome?.text]);
 
-      const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+      const canInsert = !busy && emptyDraftRevision !== null;
       function insertCommand(cmd) {
-        const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', cmd, busy);
-        if (!edit) return;
-        setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+        if (!canInsert) return;
+        setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
       }
       function statusClass(status) {
         if (status === 'completed' || status === 'enabled') return 'weknora-badge weknora-badge-ok';
@@ -2964,8 +2599,8 @@ window.__ModuleLoader__.load({
 
     function SaveCard({ node, useInput, useSession, inputActions, t }) {
       const outcome = node.outcome;
-      const inputState = useInput(value => value);
       const busy = useSession(sessionBusy);
+      const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
       const [inserted, setInserted] = useState(false);
       const data = useMemo(() => {
         if (outcome?.kind !== 'success') return null;
@@ -2974,13 +2609,11 @@ window.__ModuleLoader__.load({
         return parsed;
       }, [outcome?.kind, outcome?.text]);
 
-      const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+      const canInsert = !busy && emptyDraftRevision !== null;
       function insertVerify() {
-        if (!data) return;
+        if (!canInsert || !data) return;
         const kbId = data.knowledgeBase?.id ? `--kb ${data.knowledgeBase.id} ` : '';
-        const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', `/weknora-search ${kbId}${data.title || ''}`, busy);
-        if (!edit) return;
-        setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+        setInserted(inputActions.insertText(`/weknora-search ${kbId}${data.title || ''}`, { start: 0, end: 0, draftRev: emptyDraftRevision }));
       }
 
       return h('article', { className: 'weknora-card' },

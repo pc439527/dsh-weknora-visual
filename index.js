@@ -9,10 +9,12 @@ import {
   DEFAULT_MODE_SESSION_KEY,
   IMAGE_ROUTE,
   loadModeState,
+  loadModeStore,
   loadSavedSettings,
   maskSecret,
   MODE_ROUTE,
   normalizeConversationKey,
+  normalizeModeState,
   normalizeWorkbenchActions,
   prepareChunksResult,
   prepareResult,
@@ -32,7 +34,7 @@ export const name = 'weknora-visual';
 // connection.admit() 内部访问 connection.authentication 子服务；Cordis 要求
 // 显式 inject 才能从本插件 fiber 读取该子服务，否则会在每次请求时报
 // "cannot get property connection.authentication without inject"。
-export const inject = ['commands', 'connection', 'connection.authentication', 'credentials', 'tools'];
+export const inject = ['commands', 'connection', 'connection.authentication', 'credentials', 'tools', 'systemPrompt'];
 
 export const Config = Schema.object({
   baseUrl: Schema.string().default('').description('WeKnora 服务地址（可带或不带 /api/v1 后缀，例如 https://weknora.example.com）'),
@@ -510,8 +512,32 @@ export function apply(ctx, config) {
   const MAX_TRACKED_SESSIONS = 50;
   const sessionsByConversation = new Map();
   let cachedCapabilities = undefined;
+  let cachedModeStore = null;
+  let cachedEffectiveConfig = null;
+  const kbNameById = new Map();
+  const kbEnabledConversations = new Set();
   let disposed = false;
   let activeToolDisposers = [];
+
+  const rememberKbRows = (rows) => {
+    if (!Array.isArray(rows)) return;
+    for (const row of rows) {
+      if (row && typeof row.id === 'string' && row.id.trim()) {
+        const label = typeof row.name === 'string' && row.name.trim() ? row.name.trim() : row.id.trim();
+        kbNameById.set(row.id.trim(), label);
+      }
+    }
+  };
+
+  const trackEnabledConversation = (convKey) => {
+    if (!convKey) return;
+    kbEnabledConversations.delete(convKey);
+    kbEnabledConversations.add(convKey);
+    if (kbEnabledConversations.size > 200) {
+      const oldest = kbEnabledConversations.values().next().value;
+      kbEnabledConversations.delete(oldest);
+    }
+  };
 
   const rememberSession = (convKey, sessionId) => {
     if (!sessionId) return;
@@ -546,7 +572,7 @@ export function apply(ctx, config) {
 
   const getEffectiveConfig = async () => {
     const saved = await loadOverrides();
-    return {
+    const effective = {
       baseUrl: typeof saved.baseUrl === 'string' ? saved.baseUrl : (config.baseUrl ?? ''),
       apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : (config.apiKey ?? ''),
       apiKeyEnv: typeof saved.apiKeyEnv === 'string' && saved.apiKeyEnv ? saved.apiKeyEnv : (config.apiKeyEnv || 'WEKNORA_API_KEY'),
@@ -566,6 +592,8 @@ export function apply(ctx, config) {
       chatTimeoutMs: saved.chatTimeoutMs ?? config.chatTimeoutMs ?? 180_000,
       streamIdleTimeoutMs: saved.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? 60_000,
     };
+    cachedEffectiveConfig = effective;
+    return effective;
   };
 
   const resolveApiKey = async (effective) => {
@@ -649,7 +677,8 @@ export function apply(ctx, config) {
     cachedCapabilities = undefined;
     sessionsByConversation.clear();
     if (patch.webSearchEnabled === false) {
-      await saveModeStorePatch(ctx.credentials, { clearAllWebSearch: true });
+      const updated = await saveModeStorePatch(ctx.credentials, { clearAllWebSearch: true });
+      cachedModeStore = updated.store;
     }
     return getPublicSettings();
   };
@@ -673,6 +702,7 @@ export function apply(ctx, config) {
     try {
       const tempClient = createWeknoraClient({ ...merged, apiKey: keyInfo.value, knowledgeBaseIds: [] });
       const status = await tempClient.checkConnection(signal);
+      rememberKbRows(status.knowledgeBases);
       const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
       return {
         ok: true,
@@ -828,6 +858,7 @@ export function apply(ctx, config) {
           if (action === 'kbs') {
             const effective = await getEffectiveConfig();
             const rows = await client.listKnowledgeBases(signal, { force: true });
+            rememberKbRows(rows);
             const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
             return {
               knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
@@ -1034,6 +1065,7 @@ export function apply(ctx, config) {
         ]);
         const selectedSet = new Set(effectiveKbs ?? []);
         if (kbRows.status === 'fulfilled') {
+          rememberKbRows(kbRows.value);
           knowledgeBases = kbRows.value.map(row => summarizeKb(row, selectedSet));
         }
         if (agentRows.status === 'fulfilled') {
@@ -1090,7 +1122,8 @@ export function apply(ctx, config) {
       connection: ctx.connection,
       getModeState: buildModePayload,
       updateModeState: async (patch, { conversationId = '' } = {}) => {
-        await saveModeStorePatch(ctx.credentials, patch, conversationId);
+        const updated = await saveModeStorePatch(ctx.credentials, patch, conversationId);
+        cachedModeStore = updated.store;
         return buildModePayload({ conversationId, includeMeta: false });
       },
     }),
@@ -1329,7 +1362,7 @@ export function apply(ctx, config) {
     },
     {
       name: 'weknora_search',
-      description: '检索私有 WeKnora 知识库原文切片与配图。仅当当前会话已开启 WeKnora 知识库开关或用户明确要求查询知识库时调用；若工具返回提示当前会话未开启知识库开关，则直接按普通对话回答，勿重复调用。【图文并茂】若返回结果包含知识库原图（weknora-image 代码块），必须在回答正文对应段落直接嵌入相关原图代码块，切勿把图片留在默认折叠的工具调用面板里。Search private WeKnora knowledge bases (active only when WeKnora KB mode is enabled for the current conversation) and embed relevant `weknora-image` blocks inline in your reply.',
+      description: '检索私有 WeKnora 知识库原文切片与配图。当 runtime-context 显示「WeKnora 知识库模式：已开启」或用户明确要求查询知识库时，必须优先调用本工具检索知识库（即使问题包含 .docx/.pdf/.xlsx 等文件名也先在知识库中查找）；若工具返回提示当前会话未开启知识库开关，则直接按普通对话回答，勿重复调用。【图文并茂】若返回结果包含知识库原图（weknora-image 代码块），必须在回答正文对应段落直接嵌入相关原图代码块，切勿把图片留在默认折叠的工具调用面板里。Search private WeKnora knowledge bases (prioritize whenever runtime-context indicates WeKnora KB mode is enabled for the current conversation) and embed relevant `weknora-image` blocks inline in your reply.',
       parameters: {
         type: 'object',
         properties: {
@@ -1989,9 +2022,126 @@ export function apply(ctx, config) {
     }
   };
 
+  const WEKNORA_CONTEXT_NAME = 'weknora:mode';
+
+  const resolvePromptConvKey = (assembleCtx) => {
+    const key = extractConversationKey(assembleCtx);
+    return key && key !== DEFAULT_MODE_SESSION_KEY ? key : '';
+  };
+
+  const renderWeKnoraRuntimeContext = (assembleCtx) => {
+    const convKey = resolvePromptConvKey(assembleCtx);
+    if (!convKey || !cachedModeStore) return '';
+    const rawEntry = Object.hasOwn(cachedModeStore.sessions, convKey)
+      ? cachedModeStore.sessions[convKey]
+      : null;
+    const state = normalizeModeState({
+      ...(rawEntry || {}),
+      lastSaveKbId: cachedModeStore.lastSaveKbId || '',
+    });
+    if (!state.enabled) {
+      if (kbEnabledConversations.has(convKey)) {
+        return '[WeKnora 知识库模式：已关闭] 当前会话已关闭 WeKnora 知识库开关，请按普通对话直接回答，不要再调用 weknora_* 工具。';
+      }
+      return '';
+    }
+    trackEnabledConversation(convKey);
+    const effective = cachedEffectiveConfig || {
+      knowledgeBaseIds: Array.isArray(config.knowledgeBaseIds) ? config.knowledgeBaseIds : [],
+      defaultChatMode: config.defaultChatMode === 'agent' ? 'agent' : 'knowledge',
+      defaultAgentId: typeof config.defaultAgentId === 'string' ? config.defaultAgentId : '',
+      webSearchEnabled: Boolean(config.webSearchEnabled),
+    };
+    const activeKbIds = Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length
+      ? state.knowledgeBaseIds
+      : (Array.isArray(effective.knowledgeBaseIds) ? effective.knowledgeBaseIds : []);
+    const kbLabel = activeKbIds.length
+      ? activeKbIds.map(id => kbNameById.get(id) || id).join('、')
+      : '全部可见知识库';
+    const mode = state.chatMode ?? effective.defaultChatMode;
+    const modeLabel = mode === 'agent' ? '智能体 (Agent)' : '标准 RAG';
+    const webSearchAvailable = Boolean(effective.webSearchEnabled) && cachedCapabilities?.webSearch !== false;
+    const webSearchOn = webSearchAvailable
+      && (state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled);
+    const webNote = webSearchOn ? '；联网搜索：已开启' : '';
+
+    return [
+      '[WeKnora 知识库模式：已开启 — 最高优先级检索规则]',
+      `当前会话已开启私有 WeKnora 知识库检索（目标知识库：${kbLabel}；问答模式：${modeLabel}${webNote}）。`,
+      '1. 强制优先检索：本会话内用户的提问（包括文档摘要、系统架构、报错排查、运维操作、业务规范或历史报告等）必须先调用 WeKnora 工具检索私有知识库获取依据，严禁跳过知识库直接凭常识作答。',
+      '2. 文档名默认指向知识库文档：即使问题中出现 `.docx` / `.pdf` / `.xlsx` / `.html` / `.md` 等文件名，也默认指 WeKnora 知识库中已收录的文档；请优先调用 `weknora_search`，或先用 `weknora_list_docs`（按文件名关键词定位 `knowledge_id`）再用 `weknora_read_chunks` 读取完整分块内容，不要先加载 `office` 等本地文件技能或去本地文件系统查找该文件。',
+      '3. 工具协作策略：快速检索切片用 `weknora_search`；读取指定文档全文用 `weknora_list_docs` + `weknora_read_chunks`；浏览知识目录与关系用 `weknora_wiki_list` / `weknora_wiki_read` / `weknora_graph_search`；需要服务端综合 RAG/Agent 回答时可调用 `weknora_ask`。',
+      '4. 未命中降级：仅当 WeKnora 确实未检索到相关文档或切片时，才明确说明知识库未命中并结合自身知识补充回答。',
+      '5. 图文并茂：若工具返回 `weknora-image` 原图代码块，必须在回答正文对应段落直接嵌入相关 `weknora-image` 代码块。',
+    ].join('\n');
+  };
+
+  const ensurePromptStateHydrated = async (assembleCtx) => {
+    const [storeRes, effectiveRes] = await Promise.allSettled([
+      loadModeStore(ctx.credentials),
+      getEffectiveConfig(),
+    ]);
+    if (storeRes.status === 'fulfilled') cachedModeStore = storeRes.value;
+    if (effectiveRes.status === 'fulfilled') cachedEffectiveConfig = effectiveRes.value;
+    const convKey = resolvePromptConvKey(assembleCtx);
+    if (!convKey || !cachedModeStore) return;
+    const rawEntry = Object.hasOwn(cachedModeStore.sessions, convKey)
+      ? cachedModeStore.sessions[convKey]
+      : null;
+    if (!rawEntry?.enabled) return;
+    const effective = cachedEffectiveConfig;
+    const targetIds = Array.isArray(rawEntry.knowledgeBaseIds) && rawEntry.knowledgeBaseIds.length
+      ? rawEntry.knowledgeBaseIds
+      : (Array.isArray(effective?.knowledgeBaseIds) ? effective.knowledgeBaseIds : []);
+    if (targetIds.some(id => !kbNameById.has(id))) {
+      try {
+        const client = await makeClient();
+        const rows = await client.listKnowledgeBases(assembleCtx?.signal);
+        rememberKbRows(rows);
+      } catch {
+        // tolerate unconfigured/offline WeKnora during prompt assembly
+      }
+    }
+  };
+
+  if (ctx.systemPrompt?.context) {
+    ctx.effect(() => ctx.systemPrompt.context({
+      name: WEKNORA_CONTEXT_NAME,
+      order: 300,
+      required: true,
+      interpolate: false,
+      text: (assembleCtx) => renderWeKnoraRuntimeContext(assembleCtx),
+    }), 'WeKnora runtime context');
+  }
+
+  if (typeof ctx.on === 'function') {
+    ctx.effect(() => ctx.on('system-prompt/assemble', async (assembly, assembleCtx, next) => {
+      try {
+        await ensurePromptStateHydrated(assembleCtx);
+        const freshText = renderWeKnoraRuntimeContext(assembleCtx);
+        if (Array.isArray(assembly?.contexts)) {
+          const existing = assembly.contexts.find(entry => entry?.name === WEKNORA_CONTEXT_NAME);
+          if (existing) {
+            existing.text = freshText;
+            existing.interpolate = false;
+          } else if (freshText) {
+            assembly.contexts.push({ name: WEKNORA_CONTEXT_NAME, text: freshText, interpolate: false });
+          }
+        }
+      } catch {
+        // never block prompt assembly if WeKnora runtime state cannot be hydrated
+      }
+      return next();
+    }), 'WeKnora prompt state hydration');
+  }
+
   ctx.effect(() => {
     disposed = false;
     syncKbTools();
+    void Promise.allSettled([
+      loadModeStore(ctx.credentials).then(store => { cachedModeStore = store; }),
+      getEffectiveConfig(),
+    ]);
     return () => {
       disposed = true;
       unregisterKbTools();

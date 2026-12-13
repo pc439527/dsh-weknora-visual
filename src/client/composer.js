@@ -13,23 +13,10 @@ function commandMatch(draft) {
 
 function ComposerToggle(props) {
   const { sessionId, t } = props || {};
-  return sessionId
-    ? h(SessionModeToggle, {
-      key: sessionId,
-      sessionId,
-      t,
-      inputActions: props?.inputActions,
-      useInput: props?.useInput,
-      useSession: props?.useSession,
-    })
-    : null;
+  return sessionId ? h(SessionModeToggle, { key: sessionId, sessionId, t, inputActions: props?.inputActions, useInput: props?.useInput }) : null;
 }
 
-function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession }) {
-  const useInputHook = typeof useInput === 'function' ? useInput : () => null;
-  const useSessionHook = typeof useSession === 'function' ? useSession : () => false;
-  const input = useInputHook(value => value);
-  const busy = Boolean(useSessionHook(sessionBusy));
+function SessionModeToggle({ sessionId, t, inputActions }) {
   const [confirmedEnabled, setConfirmedEnabled] = useState(false);
   const [modeReady, setModeReady] = useState(false);
   const [modeError, setModeError] = useState('');
@@ -47,70 +34,8 @@ function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession })
   const popoverRef = useRef(null);
   const requestSeqRef = useRef(0);
   const savingRef = useRef(false);
-  const inputRef = useRef(input);
-  const busyRef = useRef(busy);
-  const kbsRef = useRef(kbs);
-  const pendingSyncRef = useRef(null);
-  const pendingRearmRef = useRef(false);
-  const initialArmedRef = useRef(false);
-  const lastAutoPrefixRef = useRef('');
-  const prevDraftInfoRef = useRef({ draft: '', hasCommand: false, isEmptyQuery: true });
-  inputRef.current = input;
-  busyRef.current = busy;
-  kbsRef.current = kbs;
   const enabled = modeReady && confirmedEnabled;
   const controlsDisabled = syncing || !modeReady;
-  const currentDraft = typeof input?.draft === 'string' ? input.draft : '';
-  const parsedDraft = useMemo(() => parseWeKnoraDraftPrefix(currentDraft), [currentDraft]);
-
-  function applyComposerAction(action, targetPrefix = '') {
-    if (!inputActions?.insertText) return false;
-    const edit = computeWeKnoraInsertEdit(inputRef.current, action, targetPrefix, busyRef.current);
-    if (!edit) return false;
-    if (edit.noop) {
-      if (action === 'apply') lastAutoPrefixRef.current = targetPrefix;
-      else if (action === 'remove') lastAutoPrefixRef.current = '';
-      return true;
-    }
-    try {
-      const ok = inputActions.insertText(edit.text, {
-        start: edit.start,
-        end: edit.end,
-        draftRev: edit.draftRev,
-      });
-      if (ok) {
-        if (action === 'apply') lastAutoPrefixRef.current = targetPrefix;
-        else if (action === 'remove') lastAutoPrefixRef.current = '';
-      }
-      return Boolean(ok);
-    } catch {
-      return false;
-    }
-  }
-
-  function syncComposerForPayload(data, kbList = kbsRef.current) {
-    if (!data || typeof data !== 'object') return;
-    pendingRearmRef.current = false;
-    if (data.enabled) {
-      const targetPrefix = buildWeKnoraCommandPrefix({
-        overrides: data.overrides,
-        effective: data.effective,
-        kbs: kbList,
-        webSearchAvailable: data.webSearchAvailable,
-      });
-      if (applyComposerAction('apply', targetPrefix)) {
-        pendingSyncRef.current = null;
-      } else {
-        pendingSyncRef.current = { action: 'apply', prefix: targetPrefix };
-      }
-    } else {
-      if (applyComposerAction('remove', '')) {
-        pendingSyncRef.current = null;
-      } else {
-        pendingSyncRef.current = { action: 'remove', prefix: '' };
-      }
-    }
-  }
 
   function applyPayload(data, metaOnly) {
     if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
@@ -166,13 +91,7 @@ function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession })
       const prompt = ev?.detail?.prompt || (typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : '');
       if (!prompt || !inputActions?.insertText) return;
       try {
-        const edit = computeWeKnoraInsertEdit(inputRef.current, 'replace-empty', prompt, busyRef.current);
-        const inserted = edit
-          ? inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })
-          : inputActions.insertText(prompt, { start: 0, end: 0 });
-        if (inserted) {
-          pendingSyncRef.current = null;
-          pendingRearmRef.current = false;
+        if (inputActions.insertText(prompt, { start: 0, end: 0 })) {
           if (typeof window !== 'undefined') window.__weknoraPendingAskPrompt = null;
         }
       } catch {
@@ -187,66 +106,6 @@ function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession })
       window.removeEventListener('weknora:ask-in-chat', handleAskPrompt);
     };
   }, [sessionId]);
-
-  // Flush any pending prefix sync once composer becomes ready (e.g. after busy state or draftRev race).
-  useEffect(() => {
-    const pending = pendingSyncRef.current;
-    if (!pending || busy) return;
-    if (applyComposerAction(pending.action, pending.prefix)) {
-      pendingSyncRef.current = null;
-    } else if (input) {
-      // Cannot apply (e.g. another slash command or attachment is active); drop stale pending sync.
-      pendingSyncRef.current = null;
-    }
-  }, [input, busy]);
-
-  // On initial session hydration, if WeKnora is already enabled and composer is empty, arm `/weknora` once.
-  useEffect(() => {
-    if (!modeReady || initialArmedRef.current) return;
-    initialArmedRef.current = true;
-    const pendingAsk = typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : null;
-    if (confirmedEnabled && !pendingAsk && currentDraft === '') {
-      const targetPrefix = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-      if (!applyComposerAction('apply', targetPrefix)) {
-        pendingSyncRef.current = { action: 'apply', prefix: targetPrefix };
-      }
-    }
-  }, [modeReady, confirmedEnabled, currentDraft, overrides, effective, kbs, webSearchAvailable]);
-
-  // After submitting a `/weknora <question>` while WeKnora mode stays ON, automatically re-arm
-  // the composer for the next turn without interfering with manual Backspace deletion of the chip.
-  useEffect(() => {
-    const prev = prevDraftInfoRef.current;
-    if (prev.hasCommand && !prev.isEmptyQuery && currentDraft === '' && enabled && !savingRef.current) {
-      pendingRearmRef.current = true;
-    } else if (currentDraft !== '') {
-      pendingRearmRef.current = false;
-    }
-    prevDraftInfoRef.current = {
-      draft: currentDraft,
-      hasCommand: parsedDraft.hasCommand,
-      isEmptyQuery: parsedDraft.isEmptyQuery,
-    };
-
-    if (pendingRearmRef.current && enabled && modeReady && !busy && currentDraft === '' && inputReady(input, busy)) {
-      const pendingAsk = typeof window !== 'undefined' ? window.__weknoraPendingAskPrompt : null;
-      if (!pendingAsk) {
-        pendingRearmRef.current = false;
-        const targetPrefix = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-        applyComposerAction('apply', targetPrefix);
-      }
-    }
-  }, [currentDraft, parsedDraft.hasCommand, parsedDraft.isEmptyQuery, enabled, modeReady, busy, input, overrides, effective, kbs, webSearchAvailable]);
-
-  // Once KB metadata loads, upgrade an untouched auto-inserted KB ID token to its readable KB name.
-  useEffect(() => {
-    if (!enabled || !modeReady || busy || kbs.length === 0) return;
-    if (!lastAutoPrefixRef.current || currentDraft !== lastAutoPrefixRef.current) return;
-    const desired = buildWeKnoraCommandPrefix({ overrides, effective, kbs, webSearchAvailable });
-    if (desired !== currentDraft) {
-      applyComposerAction('apply', desired);
-    }
-  }, [kbs, enabled, modeReady, busy, currentDraft, overrides, effective, webSearchAvailable]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -355,9 +214,7 @@ function SessionModeToggle({ sessionId, t, inputActions, useInput, useSession })
     }).then(readPayload);
     pendingModeSaves.set(sessionId, save);
     try {
-      const saved = await save;
-      applyPayload(saved, false);
-      syncComposerForPayload(saved, Array.isArray(saved.knowledgeBases) ? saved.knowledgeBases : kbsRef.current);
+      applyPayload(await save, false);
     } catch {
       setModeReady(false);
       setModeError('modeSaveError');

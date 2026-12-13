@@ -23,11 +23,10 @@ function CommandCard({ node, useInput, useSession, inputActions, t }) {
     [outcome?.kind, outcome?.text]);
   const restoredDraft = result?.noMatch ? question : `${prefix} ${question}`;
   const restoreLabel = result?.noMatch ? 'regular' : outcome?.kind === 'error' ? 'retry' : 'restore';
-  const inputState = useInput(value => value);
+  const draftExists = useInput(input => input.draft !== '');
+  const draftIsQuestion = useInput(input => input.draft === restoredDraft);
+  const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
   const busy = useSession(sessionBusy);
-  const draftEmpty = isWeKnoraComposerEmpty(inputState);
-  const draftExists = !draftEmpty;
-  const draftIsQuestion = inputState?.draft === restoredDraft;
   const [restored, setRestored] = useState(false);
   const [preview, setPreview] = useState(null);
   const [showSave, setShowSave] = useState(false);
@@ -38,12 +37,10 @@ function CommandCard({ node, useInput, useSession, inputActions, t }) {
   const [savedTarget, setSavedTarget] = useState('');
   const [saveError, setSaveError] = useState('');
   const content = useMemo(() => result && renderMarkdown(result.answer, result.images, t, true), [result, t]);
-  const canRestore = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+  const canRestore = !busy && emptyDraftRevision !== null;
   function insertDraft(text) {
-    if (!text) return;
-    const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', text, busy);
-    if (edit) {
-      setRestored(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+    if (canRestore && text) {
+      setRestored(inputActions.insertText(text, { start: 0, end: 0, draftRev: emptyDraftRevision }));
     }
   }
   function restore() {
@@ -236,10 +233,9 @@ function SearchCard({ node, t }) {
 
 function KbsCard({ node, useInput, useSession, inputActions, t }) {
   const outcome = node.outcome;
-  const inputState = useInput(value => value);
   const busy = useSession(sessionBusy);
-  const draftEmpty = isWeKnoraComposerEmpty(inputState);
-  const draftExists = !draftEmpty;
+  const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
+  const draftExists = useInput(input => input.draft !== '');
   const [inserted, setInserted] = useState(false);
   const data = useMemo(() => {
     if (outcome?.kind !== 'success') return null;
@@ -248,11 +244,10 @@ function KbsCard({ node, useInput, useSession, inputActions, t }) {
     return parsed;
   }, [outcome?.kind, outcome?.text]);
 
-  const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+  const canInsert = !busy && emptyDraftRevision !== null;
   function insertCommand(cmd) {
-    const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', cmd, busy);
-    if (!edit) return;
-    setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+    if (!canInsert) return;
+    setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
   }
 
   return h('article', { className: 'weknora-card' },
@@ -308,8 +303,8 @@ function KbsCard({ node, useInput, useSession, inputActions, t }) {
 
 function DocsCard({ node, useInput, useSession, inputActions, t }) {
   const outcome = node.outcome;
-  const inputState = useInput(value => value);
   const busy = useSession(sessionBusy);
+  const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
   const [inserted, setInserted] = useState(false);
   const data = useMemo(() => {
     if (outcome?.kind !== 'success') return null;
@@ -318,11 +313,10 @@ function DocsCard({ node, useInput, useSession, inputActions, t }) {
     return parsed;
   }, [outcome?.kind, outcome?.text]);
 
-  const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+  const canInsert = !busy && emptyDraftRevision !== null;
   function insertCommand(cmd) {
-    const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', cmd, busy);
-    if (!edit) return;
-    setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+    if (!canInsert) return;
+    setInserted(inputActions.insertText(cmd, { start: 0, end: 0, draftRev: emptyDraftRevision }));
   }
   function statusClass(status) {
     if (status === 'completed' || status === 'enabled') return 'weknora-badge weknora-badge-ok';
@@ -372,8 +366,8 @@ function DocsCard({ node, useInput, useSession, inputActions, t }) {
 
 function SaveCard({ node, useInput, useSession, inputActions, t }) {
   const outcome = node.outcome;
-  const inputState = useInput(value => value);
   const busy = useSession(sessionBusy);
+  const emptyDraftRevision = useInput(input => input.draft === '' && inputReady(input, false) ? input.draftRev : null);
   const [inserted, setInserted] = useState(false);
   const data = useMemo(() => {
     if (outcome?.kind !== 'success') return null;
@@ -382,13 +376,11 @@ function SaveCard({ node, useInput, useSession, inputActions, t }) {
     return parsed;
   }, [outcome?.kind, outcome?.text]);
 
-  const canInsert = Boolean(computeWeKnoraInsertEdit(inputState, 'replace-empty', `${prefix} `, busy));
+  const canInsert = !busy && emptyDraftRevision !== null;
   function insertVerify() {
-    if (!data) return;
+    if (!canInsert || !data) return;
     const kbId = data.knowledgeBase?.id ? `--kb ${data.knowledgeBase.id} ` : '';
-    const edit = computeWeKnoraInsertEdit(inputState, 'replace-empty', `/weknora-search ${kbId}${data.title || ''}`, busy);
-    if (!edit) return;
-    setInserted(Boolean(inputActions.insertText(edit.text, { start: edit.start, end: edit.end, draftRev: edit.draftRev })));
+    setInserted(inputActions.insertText(`/weknora-search ${kbId}${data.title || ''}`, { start: 0, end: 0, draftRev: emptyDraftRevision }));
   }
 
   return h('article', { className: 'weknora-card' },
