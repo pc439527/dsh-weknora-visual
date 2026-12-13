@@ -425,9 +425,9 @@ const styles = `
   .weknora-wiki-stat-card { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--wk-border); background: color-mix(in srgb, var(--wk-surface) 50%, transparent); display: grid; gap: 4px; }
   .weknora-wiki-stat-val { font-size: 22px; font-weight: 700; color: var(--wk-text); font-variant-numeric: tabular-nums; line-height: 1.2; }
   .weknora-wiki-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-  .weknora-wiki-cat-card { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--wk-border); background: color-mix(in srgb, var(--wk-surface) 40%, transparent); display: grid; gap: 8px; align-content: start; }
-  .weknora-wiki-cat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; color: var(--wk-text); }
-  .weknora-wiki-cat-links { display: flex; flex-wrap: wrap; gap: 5px; }
+  .weknora-wiki-cat-card { min-inline-size: 0; overflow: hidden; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--wk-border); background: color-mix(in srgb, var(--wk-surface) 40%, transparent); display: grid; gap: 8px; align-content: start; }
+  .weknora-wiki-cat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; color: var(--wk-text); min-inline-size: 0; }
+  .weknora-wiki-cat-links { display: flex; flex-wrap: wrap; gap: 5px; min-inline-size: 0; }
   .weknora-wiki-cat-chip { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--wk-border); background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12px; cursor: pointer; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weknora-wiki-cat-chip:hover { border-color: rgba(34, 197, 94, 0.45); color: #4ade80; background: var(--wk-accent-bg); }
   .weknora-wiki-hovercard { position: fixed; z-index: 95; width: 280px; padding: 10px 12px; border-radius: 10px;
