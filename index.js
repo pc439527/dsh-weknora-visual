@@ -371,6 +371,12 @@ export function parseCommandArgs(rawInput) {
       rest = rest.slice(webMatch[0].length);
       continue;
     }
+    const noWebMatch = /^--no-web(?:\s+|$)/u.exec(rest);
+    if (noWebMatch) {
+      webSearchEnabled = false;
+      rest = rest.slice(noWebMatch[0].length);
+      continue;
+    }
     const modeMatch = /^--mode(?:=|\s+)(knowledge|agent)(?:\s+|$)/iu.exec(rest);
     if (modeMatch) {
       mode = modeMatch[1].toLowerCase();
@@ -478,7 +484,8 @@ function safeNormalizeUrl(value) {
 
 function extractConversationKey(source) {
   if (!source || typeof source !== 'object') return '';
-  const raw = source.conversationId
+  const raw = source.agent?.id
+    || source.conversationId
     || source.convId
     || source.sessionId
     || source.threadId

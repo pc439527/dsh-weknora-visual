@@ -1,16 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWeKnoraCommandPrefix,
   buildWikiIndexOverview,
   computeGraphFitTransform,
   computeGraphLayout,
+  computeWeKnoraInsertEdit,
   estimateTokenCount,
   filterAndSortDocuments,
   formatFullTime,
   getDocExt,
   isTableSeparator,
+  isWeKnoraComposerEmpty,
   mergeChunksWithOverlap,
   parseMarkdownBlocks,
+  parseWeKnoraDraftPrefix,
   resolveQuickScopeCheckState,
   splitHtmlBreaks,
 } from '../src/client-helpers.js';
@@ -145,4 +149,115 @@ test('formatters compute token estimates, full timestamps, and file extensions a
   assert.equal(getDocExt({ fileName: 'report.XLSX' }), 'xlsx');
   assert.equal(getDocExt({ type: 'faq', title: 'Q1' }), 'faq');
   assert.equal(getDocExt({ type: 'manual', title: 'Note' }), 'md');
+});
+
+test('buildWeKnoraCommandPrefix formats active session scope flags cleanly and safely', () => {
+  const kbs = [
+    { id: 'kb-1', name: 'PC9527' },
+    { id: 'kb-2', name: 'SAP 运维手册' },
+    { id: 'kb-3', name: 'Dup' },
+    { id: 'kb-4', name: 'Dup' },
+    { id: 'kb-5', name: 'A,B' },
+  ];
+
+  // Settings default (no overrides) -> bare /weknora
+  assert.equal(
+    buildWeKnoraCommandPrefix({ overrides: { knowledgeBaseIds: null, chatMode: null, agentId: null, webSearchEnabled: null }, kbs }),
+    '/weknora ',
+  );
+
+  // Single simple KB -> unquoted --kb Name
+  assert.equal(
+    buildWeKnoraCommandPrefix({ overrides: { knowledgeBaseIds: ['kb-1'] }, kbs }),
+    '/weknora --kb PC9527 ',
+  );
+
+  // KB with spaces + Agent mode + web search override
+  assert.equal(
+    buildWeKnoraCommandPrefix({
+      overrides: { knowledgeBaseIds: ['kb-2'], chatMode: 'agent', agentId: 'ops-bot', webSearchEnabled: true },
+      effective: { chatMode: 'agent' },
+      kbs,
+      webSearchAvailable: true,
+    }),
+    '/weknora --kb "SAP 运维手册" --agent ops-bot --web ',
+  );
+
+  // Duplicate KB name or comma in name falls back to unambiguous ID; webSearch false emits --no-web
+  assert.equal(
+    buildWeKnoraCommandPrefix({
+      overrides: { knowledgeBaseIds: ['kb-3', 'kb-5'], chatMode: 'knowledge', webSearchEnabled: false },
+      kbs,
+      webSearchAvailable: true,
+    }),
+    '/weknora --kb kb-3,kb-5 --mode knowledge --no-web ',
+  );
+});
+
+test('parseWeKnoraDraftPrefix and computeWeKnoraInsertEdit handle plain and claimed composer states accurately', () => {
+  const parsed = parseWeKnoraDraftPrefix('/weknora --kb PC9527 --web --session s-1 总结关键内容');
+  assert.equal(parsed.hasCommand, true);
+  assert.equal(parsed.prefix, '/weknora --kb PC9527 --web ');
+  assert.equal(parsed.rest, '--session s-1 总结关键内容');
+  assert.equal(parsed.isEmptyQuery, false);
+
+  // Does not falsely match /weknora-search
+  assert.equal(parseWeKnoraDraftPrefix('/weknora-search sap').hasCommand, false);
+
+  // Plain draft without command: apply inserts prefix at start preserving user question
+  const plainInput = { draft: '请总结报告', draftRev: 3, phase: 'plain', claim: null, attachmentIds: [], occurrences: [] };
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(plainInput, 'apply', '/weknora --kb PC9527 ', false),
+    { text: '/weknora --kb PC9527 ', start: 0, end: 0, draftRev: 3 },
+  );
+
+  // Plain draft starting with another slash command: never overwrites
+  const otherCmd = { draft: '/model gpt', draftRev: 4, phase: 'plain', claim: null, attachmentIds: [], occurrences: [] };
+  assert.equal(computeWeKnoraInsertEdit(otherCmd, 'apply', '/weknora --kb PC9527 ', false), null);
+
+  // Claimed /weknora chip: updating flags replaces only coordinates after the 1-coord chip
+  const claimedInput = {
+    draft: '/weknora --kb PC9527 请总结报告',
+    draftRev: 7,
+    phase: 'claimed',
+    claim: { name: 'weknora' },
+    attachmentIds: [],
+    occurrences: [],
+  };
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(claimedInput, 'apply', '/weknora --kb PC9527,OA --web ', false),
+    { text: ' --kb PC9527,OA --web ', start: 1, end: 14, draftRev: 7 },
+  );
+  // Identical prefix is a noop
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(claimedInput, 'apply', '/weknora --kb PC9527 ', false),
+    { noop: true },
+  );
+  // Removing prefix deletes chip (coord 0..1) + managed flags (coord 1..14), preserving '请总结报告'
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(claimedInput, 'remove', '', false),
+    { text: '', start: 0, end: 14, draftRev: 7 },
+  );
+
+  // Empty claimed prefix is treated as empty composer for card restore/follow-up actions
+  const emptyClaimed = {
+    draft: '/weknora --kb PC9527 ',
+    draftRev: 9,
+    phase: 'claimed',
+    claim: { name: 'weknora' },
+    attachmentIds: [],
+    occurrences: [],
+  };
+  assert.equal(isWeKnoraComposerEmpty(emptyClaimed), true);
+  assert.equal(isWeKnoraComposerEmpty(claimedInput), false);
+  // Replacing empty claimed /weknora with another /weknora command preserves chip
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(emptyClaimed, 'replace-empty', '/weknora --session sess-1 ', false),
+    { text: ' --session sess-1 ', start: 1, end: 14, draftRev: 9 },
+  );
+  // Replacing empty claimed /weknora with /weknora-search replaces from coordinate 0
+  assert.deepEqual(
+    computeWeKnoraInsertEdit(emptyClaimed, 'replace-empty', '/weknora-search --kb kb-1 ', false),
+    { text: '/weknora-search --kb kb-1 ', start: 0, end: 14, draftRev: 9 },
+  );
 });

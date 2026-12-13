@@ -51,6 +51,18 @@ test('parses --kb, --top, --tag, --new, --session, --agent, --web, and --title f
     webSearchEnabled: undefined,
     title: '排障结论',
   });
+  assert.deepEqual(parseCommandArgs('--kb PC9527 --no-web --mode knowledge 报告总结'), {
+    query: '报告总结',
+    knowledgeBaseIds: ['PC9527'],
+    matchCount: undefined,
+    tagIds: undefined,
+    forceNew: false,
+    sessionId: undefined,
+    mode: 'knowledge',
+    agentId: undefined,
+    webSearchEnabled: false,
+    title: undefined,
+  });
 });
 
 test('registers unique command definitionIds, all routes/tools, and persists settings safely', async () => {
@@ -337,13 +349,17 @@ test('restores persisted toggle on startup, isolates sessions per conversation, 
     assert.equal(rA2.kind, 'success');
     const rExplicit = await askCmd.handler({ rawInput: '--session sess-explicit ping', conversationId: 'conv-B' });
     assert.equal(rExplicit.kind, 'success');
+    const rAgentId = await askCmd.handler({ rawInput: 'via agent id', agent: { id: 'conv-A' } });
+    assert.equal(rAgentId.kind, 'success');
 
     assert.equal(chatCalls[0].sessId, 'sess-1');
     assert.equal(chatCalls[1].sessId, 'sess-2');
     assert.equal(chatCalls[2].sessId, 'sess-1');
     assert.equal(chatCalls[3].sessId, 'sess-explicit');
+    assert.equal(chatCalls[4].sessId, 'sess-1');
     assert.equal(chatCalls[0].body.web_search_enabled, true);
     assert.equal(chatCalls[1].body.web_search_enabled, undefined);
+    assert.equal(chatCalls[4].body.web_search_enabled, true);
 
     const toolContext = { agent: { id: 'conv-A' } };
     // weknora_read_chunks seals embedded images, prefers descriptive VLM captions over filenames, and emits inline weknora-image blocks.
