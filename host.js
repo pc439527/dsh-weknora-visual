@@ -741,12 +741,24 @@ export function createWorkbenchHandler({ connection, handlers }) {
       if (request.method === 'GET') {
         if (action === 'download' && typeof handlers.download === 'function') {
           const file = await handlers.download(url.searchParams, request.signal);
+          const inline = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
+          const requestedName = (url.searchParams.get('fileName') || '').replace(/[\r\n"\\/]+/gu, ' ').trim();
+          let contentType = file.contentType || 'application/octet-stream';
+          if (inline && requestedName.toLowerCase().endsWith('.pdf') && !contentType.toLowerCase().includes('pdf')) {
+            contentType = 'application/pdf';
+          }
           const headers = {
             ...PRIVATE_HEADERS,
-            'Content-Type': file.contentType || 'application/octet-stream',
+            'Content-Type': contentType,
             'Content-Length': String(file.bytes.byteLength),
           };
-          if (file.contentDisposition) headers['Content-Disposition'] = file.contentDisposition;
+          if (inline) {
+            const safeName = requestedName || 'document.pdf';
+            const asciiFallback = safeName.replace(/[^\x20-\x7E]/gu, '_').replace(/"/gu, '') || 'document.pdf';
+            headers['Content-Disposition'] = `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+          } else if (file.contentDisposition) {
+            headers['Content-Disposition'] = file.contentDisposition;
+          }
           return new Response(file.bytes, { status: 200, headers });
         }
         const result = await handlers.get(action, url.searchParams, request.signal);

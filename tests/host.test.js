@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   createImageHandler,
   createModeHandler,
+  createWorkbenchHandler,
   loadModeState,
   loadModeStore,
   MAX_MODE_SESSIONS,
@@ -311,4 +312,32 @@ test('seals Markdown images inside Wiki pages via prepareWikiPageResult', async 
   assert.match(wikiResult.page.content, /!\[Diagram\]\(weknora-image-1\)/);
   assert.equal(wikiResult.page.images.length, 1);
   assert.match(wikiResult.page.images[0].path, /^api\/weknora-visual\/image\?token=[\w-]+$/);
+});
+
+test('workbench download with inline=1 serves PDF with readable UTF-8 Content-Disposition', async () => {
+  const connection = { admit: () => ({ ok: true }) };
+  const handler = createWorkbenchHandler({
+    connection,
+    handlers: {
+      async download() {
+        return {
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          contentType: 'application/octet-stream',
+          contentDisposition: 'attachment; filename="uuid-123.pdf"',
+        };
+      },
+      async get() { return {}; },
+      async post() { return {}; },
+      async del() { return {}; },
+      async upload() { return {}; },
+    },
+  });
+
+  const req = new Request('http://localhost/api/weknora-visual/workbench?action=download&inline=1&knowledgeId=k1&fileName=SAP%20ECC%E8%BF%90%E7%BB%B4%E6%89%8B%E5%86%8C.pdf');
+  const res = await handler(req);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  const disp = res.headers.get('content-disposition') || '';
+  assert.ok(disp.startsWith('inline; filename="'));
+  assert.ok(disp.includes("filename*=UTF-8''SAP%20ECC%E8%BF%90%E7%BB%B4%E6%89%8B%E5%86%8C.pdf"));
 });

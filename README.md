@@ -4,7 +4,7 @@
 [![WeKnora API](https://img.shields.io/badge/WeKnora-API%20v1-3b82f6?style=flat-square)](https://github.com/Tencent/WeKnora)
 [![Version](https://img.shields.io/badge/version-0.6.0-22c55e?style=flat-square)](#)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.3.0--rc.1-16a34a?style=flat-square)](#)
-[![Tests](https://img.shields.io/badge/tests-34%20passed-22c55e?style=flat-square)](#开发与测试)
+[![Tests](https://img.shields.io/badge/tests-43%20passed-22c55e?style=flat-square)](#开发与测试)
 
 > 适配 DSH `^0.3.0-rc.1`：使用 React 19 客户端、动态 Client 包与 Cordis 插槽/服务（无需为旧版做迁移）。
 
@@ -131,9 +131,12 @@ flowchart LR
 
 ## 开发与测试
 
+客户端代码按领域拆分为 `src/client-helpers.js` 与 `src/client/*.js`（12 个模块），通过零依赖构建脚本编译打包为 `client.js`：
+
 ```bash
-node --check index.js && node --check host.js && node --check weknora.js && node --check client.js
+npm run build:client
+node --check index.js && node --check host.js && node --check weknora.js && node --check xlsx-preview.js && node --check client.js
 npm test
 ```
 
-当前包含 **34 项单元测试**，覆盖配置与 URL 校验、知识库缓存与按名称解析、模式开关与快捷作用域持久化、多会话 LRU 隔离与 `--session`/404 重建、Agent/联网/标签过滤与增删改、文档批量改标/分块原图/FAQ 增删改/文件上传/删除、Wiki 页面图片密封与知识图谱接口及 Agent 工具、只读保护拦截、SSE 断流与空闲超时、错误脱敏及加密图片代理鉴权。
+当前包含 **43 项单元测试**，覆盖配置与 URL 校验、知识库缓存与按名称解析、模式开关与快捷作用域持久化、多会话 LRU 隔离与 `--session`/404 重建、Agent/联网/标签过滤与增删改、文档批量改标/分块原图/FAQ 增删改/文件上传/删除、PDF 内联可读文件名代理、零依赖 `.xlsx` 多工作表解析、DOCX 呼出框 Markdown 与分块重叠去重、Wiki 索引概览与知识图谱非重叠聚类布局、只读保护拦截、SSE 断流与空闲超时、错误脱敏及加密图片代理鉴权。

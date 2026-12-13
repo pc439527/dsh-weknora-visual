@@ -26,6 +26,7 @@ import {
   WORKBENCH_ROUTE,
 } from './host.js';
 import { createWeknoraClient, normalizeBaseUrl, WeknoraError } from './weknora.js';
+import { parseXlsxBuffer } from './xlsx-preview.js';
 
 export const name = 'weknora-visual';
 // connection.admit() 内部访问 connection.authentication 子服务；Cordis 要求
@@ -875,6 +876,23 @@ export function apply(ctx, config) {
             const kbId = params.get('kbId') || '';
             const query = params.get('query') || '';
             return client.searchGraph(kbId, query, signal);
+          }
+          if (action === 'search') {
+            const kbId = params.get('kbId') || '';
+            const query = (params.get('query') || '').trim();
+            const tagId = (params.get('tagId') || '').trim();
+            const matchCount = Math.min(20, Math.max(1, Number.parseInt(params.get('matchCount') || '8', 10) || 8));
+            if (!query) throw new Error('Query is required.');
+            return search(query, signal, {
+              knowledgeBaseIds: kbId ? [kbId] : undefined,
+              tagIds: tagId ? [tagId] : undefined,
+              matchCount,
+            });
+          }
+          if (action === 'xlsx-preview') {
+            const knowledgeId = params.get('knowledgeId') || '';
+            const file = await client.downloadKnowledgeFile(knowledgeId, signal);
+            return parseXlsxBuffer(file.bytes);
           }
           throw new Error('Unknown workbench action.');
         },
