@@ -547,9 +547,13 @@ export function apply(ctx, config) {
   let activeToolDisposers = [];
 
   const getMultiTenancyBridge = () => {
-    const candidate = ctx.multiTenancy
-      ?? (typeof ctx.get === 'function' ? ctx.get('multiTenancy') : undefined)
-      ?? globalThis[PLUGIN_BRIDGE_SYMBOL]?.multiTenancy;
+    let candidate;
+    try {
+      candidate = (typeof ctx.get === 'function' ? ctx.get('multiTenancy') : undefined)
+        ?? globalThis[PLUGIN_BRIDGE_SYMBOL]?.multiTenancy;
+    } catch {
+      candidate = globalThis[PLUGIN_BRIDGE_SYMBOL]?.multiTenancy;
+    }
     if (!candidate || typeof candidate.isEnabled !== 'function') return null;
     try {
       return candidate.isEnabled() ? candidate : null;

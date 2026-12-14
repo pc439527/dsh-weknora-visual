@@ -897,9 +897,11 @@ test('enforces multi-tenancy KB space authorization when active and stays unrest
     getKnowledgePolicyForSession: (sid) => sessionPolicyMap.get(sid) || policiesByToken.get('user-empty'),
   };
 
-  const ctx = {
+  const rawCtx = {
     effect(fn) { return fn(); },
-    multiTenancy: multiTenancyMock,
+    get(service) {
+      return service === 'multiTenancy' ? multiTenancyMock : undefined;
+    },
     credentials: {
       async resolve() { return undefined; },
       async readRecord(key) { return records.get(key); },
@@ -930,6 +932,15 @@ test('enforces multi-tenancy KB space authorization when active and stays unrest
       },
     },
   };
+  // Simulate Cordis Context Proxy: accessing undeclared service properties throws.
+  const ctx = new Proxy(rawCtx, {
+    get(target, prop, receiver) {
+      if (prop === 'multiTenancy') {
+        throw new Error('cannot get property "multiTenancy" without inject');
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
 
   const searchBodies = [];
   const origFetch = globalThis.fetch;
