@@ -27,6 +27,7 @@ function SettingsSection({ t }) {
   const [chatTimeoutMs, setChatTimeoutMs] = useState(180000);
   const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
   const [statusMsg, setStatusMsg] = useState(null);
+  const [forbiddenMsg, setForbiddenMsg] = useState('');
   const [testResult, setTestResult] = useState(null);
   const [refreshingMeta, setRefreshingMeta] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(null);
@@ -65,9 +66,13 @@ function SettingsSection({ t }) {
   useEffect(() => {
     let alive = true;
     fetch('api/weknora-visual/settings', { credentials: 'same-origin' })
-      .then(res => res.json())
-      .then(data => {
+      .then(async res => ({ status: res.status, data: await res.json().catch(() => null) }))
+      .then(({ status, data }) => {
         if (!alive) return;
+        if (status === 403) {
+          setForbiddenMsg(data?.error || t('settingsAdminOnly'));
+          return;
+        }
         if (data?.ok && data.settings) {
           applyLoaded(data.settings);
           if (data.settings.baseUrl && data.settings.apiKeyConfigured) {
@@ -228,6 +233,14 @@ function SettingsSection({ t }) {
   if (loading) {
     return h('div', { className: 'weknora-settings' },
       h('p', { className: 'weknora-caption' }, t('settingsLoading')));
+  }
+
+  if (forbiddenMsg) {
+    return h('div', { className: 'weknora-settings' },
+      h('header', { className: 'weknora-set-header' },
+        h('h2', { className: 'weknora-set-title' }, h(PanelIcon), t('settingsNav')),
+      ),
+      h('p', { className: 'weknora-caption', style: { marginTop: '12px' } }, forbiddenMsg));
   }
 
   function SwitchControl({ checked, onChange, disabled }) {

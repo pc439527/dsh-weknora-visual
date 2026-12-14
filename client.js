@@ -808,6 +808,9 @@ window.__ModuleLoader__.load({
         wikiLocateGraph: 'Locate in Graph', wikiLocateDoc: 'Open Source Doc',
         graphNeighborSearch: 'Filter connected nodes…', graphNeighborAll: 'All',
         popoverDefaultHint: 'Uses settings default when enabled', popoverEnableHint: 'Select a base or check default to enable',
+        popoverNoTenantKb: 'No knowledge base spaces have been assigned to this account yet. Contact your administrator.',
+        wbNoTenantKb: 'No WeKnora knowledge base spaces have been assigned to your account yet. Please ask an administrator to grant access in Multi-Tenancy Console.',
+        settingsAdminOnly: 'Only system administrators can view or modify WeKnora plugin settings.',
       },
       zh: {
         toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
@@ -953,6 +956,9 @@ window.__ModuleLoader__.load({
         wikiLocateGraph: '在图谱中定位', wikiLocateDoc: '打开源文档',
         graphNeighborSearch: '筛选相邻节点…', graphNeighborAll: '全部',
         popoverDefaultHint: '开启后将沿用设置页默认知识库', popoverEnableHint: '勾选任意知识库或启用默认范围即可开启',
+        popoverNoTenantKb: '当前账号尚未获授权任何知识库空间，请联系管理员在多租户控制台分配。',
+        wbNoTenantKb: '当前账号尚未获授权访问任何 WeKnora 知识库空间，请联系系统管理员在「多租户控制台 → 插件与知识库授权」中分配。',
+        settingsAdminOnly: '仅系统管理员可查看或修改 WeKnora 插件连接与全局设置。',
       },
     };
 
@@ -1525,6 +1531,7 @@ window.__ModuleLoader__.load({
       const [modeReady, setModeReady] = useState(false);
       const [modeError, setModeError] = useState('');
       const [webSearchAvailable, setWebSearchAvailable] = useState(false);
+      const [tenantRestricted, setTenantRestricted] = useState(false);
       const [overrides, setOverrides] = useState({ ...EMPTY_MODE_OVERRIDES });
       const [effective, setEffective] = useState({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
       const [kbs, setKbs] = useState([]);
@@ -1545,6 +1552,7 @@ window.__ModuleLoader__.load({
         if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
         if (Array.isArray(data.agents)) setAgents(data.agents);
         setWebSearchAvailable(data.webSearchAvailable);
+        if (typeof data.tenantRestricted === 'boolean') setTenantRestricted(data.tenantRestricted);
         if (metaOnly) return;
         setConfirmedEnabled(data.enabled);
         setOverrides(data.overrides);
@@ -1890,7 +1898,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'weknora-popover-list' },
           loadingMeta && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverLoading')),
-          !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverEmptyKbs')),
+          !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, tenantRestricted ? t('popoverNoTenantKb') : t('popoverEmptyKbs')),
           !loadingMeta && kbs.length > 0 && !isSearching && h('label', {
             className: `weknora-popover-item is-default-row${scopeState.defaultRowChecked ? ' is-selected' : ''}`,
           },
@@ -2748,6 +2756,7 @@ window.__ModuleLoader__.load({
       const [chatTimeoutMs, setChatTimeoutMs] = useState(180000);
       const [streamIdleTimeoutMs, setStreamIdleTimeoutMs] = useState(60000);
       const [statusMsg, setStatusMsg] = useState(null);
+      const [forbiddenMsg, setForbiddenMsg] = useState('');
       const [testResult, setTestResult] = useState(null);
       const [refreshingMeta, setRefreshingMeta] = useState(false);
       const [savedSnapshot, setSavedSnapshot] = useState(null);
@@ -2786,9 +2795,13 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         let alive = true;
         fetch('api/weknora-visual/settings', { credentials: 'same-origin' })
-          .then(res => res.json())
-          .then(data => {
+          .then(async res => ({ status: res.status, data: await res.json().catch(() => null) }))
+          .then(({ status, data }) => {
             if (!alive) return;
+            if (status === 403) {
+              setForbiddenMsg(data?.error || t('settingsAdminOnly'));
+              return;
+            }
             if (data?.ok && data.settings) {
               applyLoaded(data.settings);
               if (data.settings.baseUrl && data.settings.apiKeyConfigured) {
@@ -2949,6 +2962,14 @@ window.__ModuleLoader__.load({
       if (loading) {
         return h('div', { className: 'weknora-settings' },
           h('p', { className: 'weknora-caption' }, t('settingsLoading')));
+      }
+
+      if (forbiddenMsg) {
+        return h('div', { className: 'weknora-settings' },
+          h('header', { className: 'weknora-set-header' },
+            h('h2', { className: 'weknora-set-title' }, h(PanelIcon), t('settingsNav')),
+          ),
+          h('p', { className: 'weknora-caption', style: { marginTop: '12px' } }, forbiddenMsg));
       }
 
       function SwitchControl({ checked, onChange, disabled }) {
@@ -4723,6 +4744,9 @@ window.__ModuleLoader__.load({
             setSelectedKbId(nextId);
           } else {
             setSelectedKbId('');
+            if (data.tenantPolicy?.active && !data.tenantPolicy?.isAdmin) {
+              setErrorMsg(t('wbNoTenantKb'));
+            }
           }
         } catch (err) {
           setErrorMsg(err?.message || t('failed'));

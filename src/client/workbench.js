@@ -196,6 +196,9 @@ function KnowledgeWorkbench({ t }) {
         setSelectedKbId(nextId);
       } else {
         setSelectedKbId('');
+        if (data.tenantPolicy?.active && !data.tenantPolicy?.isAdmin) {
+          setErrorMsg(t('wbNoTenantKb'));
+        }
       }
     } catch (err) {
       setErrorMsg(err?.message || t('failed'));

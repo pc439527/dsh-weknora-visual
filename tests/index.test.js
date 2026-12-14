@@ -868,3 +868,171 @@ test('injects per-session WeKnora priority retrieval rules via systemPrompt.cont
     globalThis.fetch = origFetch;
   }
 });
+
+test('enforces multi-tenancy KB space authorization when active and stays unrestricted when disabled', async () => {
+  const registeredRoutes = new Map();
+  const registeredTools = new Map();
+  const registeredContexts = [];
+  const records = new Map();
+  const browserPeer = {};
+
+  let mtEnabled = true;
+  const policiesByToken = new Map([
+    ['admin', { active: true, authenticated: true, userId: 'u-admin', username: 'admin', role: 'admin', isAdmin: true, pluginAllowed: true, allowedKnowledgeBases: null, allowWrite: true }],
+    ['user-oa', { active: true, authenticated: true, userId: 'u-oa', username: 'alice', role: 'user', isAdmin: false, pluginAllowed: true, allowedKnowledgeBases: ['kb-oa'], allowWrite: false }],
+    ['user-empty', { active: true, authenticated: true, userId: 'u-empty', username: 'bob', role: 'user', isAdmin: false, pluginAllowed: true, allowedKnowledgeBases: [], allowWrite: false }],
+  ]);
+  const sessionPolicyMap = new Map([
+    ['conv-admin', policiesByToken.get('admin')],
+    ['conv-oa', policiesByToken.get('user-oa')],
+    ['conv-empty', policiesByToken.get('user-empty')],
+  ]);
+
+  const multiTenancyMock = {
+    isEnabled: () => mtEnabled,
+    getKnowledgePolicyForRequest: (req) => {
+      const tok = req.headers.get('x-test-user') || 'admin';
+      return policiesByToken.get(tok);
+    },
+    getKnowledgePolicyForSession: (sid) => sessionPolicyMap.get(sid) || policiesByToken.get('user-empty'),
+  };
+
+  const ctx = {
+    effect(fn) { return fn(); },
+    multiTenancy: multiTenancyMock,
+    credentials: {
+      async resolve() { return undefined; },
+      async readRecord(key) { return records.get(key); },
+      async modifyRecord(key, mutate) {
+        const next = mutate(records.get(key));
+        if (next !== undefined) records.set(key, next);
+      },
+    },
+    connection: {
+      browserPeer,
+      admit({ headers }) {
+        if (!headers.has('cookie')) return { rejection: 401 };
+        return { peer: browserPeer };
+      },
+      fetch: { register(route) { registeredRoutes.set(route.path, route); } },
+    },
+    commands: { register() {} },
+    tools: {
+      register(tool) {
+        registeredTools.set(tool.name, tool);
+        return () => { registeredTools.delete(tool.name); };
+      },
+    },
+    systemPrompt: {
+      context(def) {
+        registeredContexts.push(def);
+        return () => {};
+      },
+    },
+  };
+
+  const searchBodies = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith('/knowledge-bases')) {
+      return Response.json({
+        success: true,
+        data: [
+          { id: 'kb-secret', name: 'SecretKB', type: 'document' },
+          { id: 'kb-oa', name: 'OA', type: 'document' },
+        ],
+      });
+    }
+    if (u.pathname.endsWith('/knowledge/doc-secret')) {
+      return Response.json({ success: true, data: { id: 'doc-secret', knowledge_base_id: 'kb-secret', title: 'Secret Doc' } });
+    }
+    if (u.pathname.endsWith('/knowledge/doc-oa')) {
+      return Response.json({ success: true, data: { id: 'doc-oa', knowledge_base_id: 'kb-oa', title: 'OA Doc' } });
+    }
+    if (u.pathname.endsWith('/knowledge-search')) {
+      const body = JSON.parse(init.body || '{}');
+      searchBodies.push(body);
+      return Response.json({
+        success: true,
+        data: [{ knowledge_title: 'OA Doc', content: 'OA content', knowledge_base_id: 'kb-oa', score: 0.9 }],
+      });
+    }
+    return Response.json({ success: true, data: [] });
+  };
+
+  try {
+    apply(ctx, Config({ baseUrl: 'https://weknora.example.com', apiKey: 'sk-test-key', allowWrite: true }));
+    const settingsFetch = registeredRoutes.get('/api/weknora-visual/settings').fetch;
+    const workbenchFetch = registeredRoutes.get('/api/weknora-visual/workbench').fetch;
+    const modeFetch = registeredRoutes.get('/api/weknora-visual/mode').fetch;
+
+    // Non-admin blocked from plugin settings (403); admin allowed (200).
+    assert.equal((await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).status, 403);
+    assert.equal((await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
+      headers: { cookie: 'owner', 'x-test-user': 'admin' },
+    }))).status, 200);
+
+    // Workbench KB list filtered to authorized KBs only, and write actions stripped for read-only sub-user.
+    const userKbs = await (await workbenchFetch(new Request('http://localhost/api/weknora-visual/workbench?action=kbs', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).json();
+    assert.equal(userKbs.ok, true);
+    assert.deepEqual(userKbs.knowledgeBases.map(k => k.id), ['kb-oa']);
+    assert.equal(userKbs.workbenchActions.addDoc, false);
+    assert.equal(userKbs.workbenchActions.delete, false);
+
+    // Cross-KB document access (IDOR) and unauthorized KB docs listing return 403.
+    assert.equal((await workbenchFetch(new Request('http://localhost/api/weknora-visual/workbench?action=docs&kbId=kb-secret', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).status, 403);
+    assert.equal((await workbenchFetch(new Request('http://localhost/api/weknora-visual/workbench?action=chunks&knowledgeId=doc-secret', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).status, 403);
+
+    // Sub-user cannot select unauthorized KB in mode POST; fail-closed empty user cannot enable at all.
+    assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json', 'x-test-user': 'user-oa' },
+      body: JSON.stringify({ conversationId: 'conv-oa', enabled: true, knowledgeBaseIds: ['kb-secret'] }),
+    }))).status, 403);
+    assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json', 'x-test-user': 'user-empty' },
+      body: JSON.stringify({ conversationId: 'conv-empty', enabled: true }),
+    }))).status, 403);
+
+    // Authorized KB succeeds, tool search narrows to ['kb-oa'], explicit unauthorized KB rejected, write tool blocked.
+    assert.equal((await modeFetch(new Request('http://localhost/api/weknora-visual/mode', {
+      method: 'POST',
+      headers: { cookie: 'owner', 'content-type': 'application/json', 'x-test-user': 'user-oa' },
+      body: JSON.stringify({ conversationId: 'conv-oa', enabled: true, knowledgeBaseIds: ['kb-oa'] }),
+    }))).status, 200);
+    const searchTool = registeredTools.get('weknora_search');
+    const hit = await searchTool.execute({ query: 'OA' }, { agent: { id: 'conv-oa' } });
+    assert.equal(hit.results.length, 1);
+    assert.deepEqual(searchBodies[0].knowledge_base_ids, ['kb-oa']);
+    await assert.rejects(
+      searchTool.execute({ query: 'secret', knowledgeBaseIds: ['kb-secret'] }, { agent: { id: 'conv-oa' } }),
+      /无权访问知识库/,
+    );
+    await assert.rejects(
+      registeredTools.get('weknora_save_note').execute({ content: 'note' }, { agent: { id: 'conv-oa' } }),
+      /只读权限/,
+    );
+
+    // When multi-tenancy is disabled (or not installed), everything becomes 100% unrestricted!
+    mtEnabled = false;
+    assert.equal((await settingsFetch(new Request('http://localhost/api/weknora-visual/settings', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).status, 200);
+    const allKbs = await (await workbenchFetch(new Request('http://localhost/api/weknora-visual/workbench?action=kbs', {
+      headers: { cookie: 'owner', 'x-test-user': 'user-oa' },
+    }))).json();
+    assert.deepEqual(allKbs.knowledgeBases.map(k => k.id).sort(), ['kb-oa', 'kb-secret']);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

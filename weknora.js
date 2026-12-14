@@ -992,6 +992,26 @@ export function createWeknoraClient({
     return { deleted: true, id };
   }
 
+  async function getKnowledge(knowledgeId, signal) {
+    if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid document ID.');
+    }
+    const id = knowledgeId.trim();
+    const raw = await jsonFlexible(`/knowledge/${id}`, {}, signal);
+    const row = (raw && typeof raw === 'object' && !Array.isArray(raw))
+      ? (raw.data && typeof raw.data === 'object' ? raw.data : raw)
+      : null;
+    if (!row) throw invalidResponse();
+    const knowledgeBaseId = typeof row.knowledge_base_id === 'string' && row.knowledge_base_id.trim()
+      ? row.knowledge_base_id.trim()
+      : (typeof row.knowledgeBaseId === 'string' && row.knowledgeBaseId.trim() ? row.knowledgeBaseId.trim() : '');
+    return {
+      id: typeof row.id === 'string' && row.id ? row.id : id,
+      knowledgeBaseId,
+      title: typeof row.title === 'string' ? row.title : (typeof row.file_name === 'string' ? row.file_name : ''),
+    };
+  }
+
   async function listChunks(knowledgeId, signal, { kbId, page = 1, pageSize = 20 } = {}) {
     if (typeof knowledgeId !== 'string' || !PATH_ID.test(knowledgeId.trim())) {
       throw new WeknoraError('INVALID_QUERY', 'Enter a valid WeKnora knowledge document ID.');
@@ -1464,6 +1484,7 @@ export function createWeknoraClient({
     saveManualKnowledge,
     importUrlKnowledge,
     uploadFileKnowledge,
+    getKnowledge,
     deleteKnowledge,
     listWikiPages,
     getWikiIndex,

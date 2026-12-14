@@ -143,6 +143,9 @@ const dictionaries = {
     wikiLocateGraph: 'Locate in Graph', wikiLocateDoc: 'Open Source Doc',
     graphNeighborSearch: 'Filter connected nodes…', graphNeighborAll: 'All',
     popoverDefaultHint: 'Uses settings default when enabled', popoverEnableHint: 'Select a base or check default to enable',
+    popoverNoTenantKb: 'No knowledge base spaces have been assigned to this account yet. Contact your administrator.',
+    wbNoTenantKb: 'No WeKnora knowledge base spaces have been assigned to your account yet. Please ask an administrator to grant access in Multi-Tenancy Console.',
+    settingsAdminOnly: 'Only system administrators can view or modify WeKnora plugin settings.',
   },
   zh: {
     toggle: 'WeKnora', tooltip: '向 WeKnora 知识库提问',
@@ -288,5 +291,8 @@ const dictionaries = {
     wikiLocateGraph: '在图谱中定位', wikiLocateDoc: '打开源文档',
     graphNeighborSearch: '筛选相邻节点…', graphNeighborAll: '全部',
     popoverDefaultHint: '开启后将沿用设置页默认知识库', popoverEnableHint: '勾选任意知识库或启用默认范围即可开启',
+    popoverNoTenantKb: '当前账号尚未获授权任何知识库空间，请联系管理员在多租户控制台分配。',
+    wbNoTenantKb: '当前账号尚未获授权访问任何 WeKnora 知识库空间，请联系系统管理员在「多租户控制台 → 插件与知识库授权」中分配。',
+    settingsAdminOnly: '仅系统管理员可查看或修改 WeKnora 插件连接与全局设置。',
   },
 };

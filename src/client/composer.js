@@ -21,6 +21,7 @@ function SessionModeToggle({ sessionId, t, inputActions }) {
   const [modeReady, setModeReady] = useState(false);
   const [modeError, setModeError] = useState('');
   const [webSearchAvailable, setWebSearchAvailable] = useState(false);
+  const [tenantRestricted, setTenantRestricted] = useState(false);
   const [overrides, setOverrides] = useState({ ...EMPTY_MODE_OVERRIDES });
   const [effective, setEffective] = useState({ knowledgeBaseIds: [], chatMode: 'knowledge', agentId: '', webSearchEnabled: false });
   const [kbs, setKbs] = useState([]);
@@ -41,6 +42,7 @@ function SessionModeToggle({ sessionId, t, inputActions }) {
     if (Array.isArray(data.knowledgeBases)) setKbs(data.knowledgeBases);
     if (Array.isArray(data.agents)) setAgents(data.agents);
     setWebSearchAvailable(data.webSearchAvailable);
+    if (typeof data.tenantRestricted === 'boolean') setTenantRestricted(data.tenantRestricted);
     if (metaOnly) return;
     setConfirmedEnabled(data.enabled);
     setOverrides(data.overrides);
@@ -386,7 +388,7 @@ function SessionModeToggle({ sessionId, t, inputActions }) {
     ),
     h('div', { className: 'weknora-popover-list' },
       loadingMeta && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverLoading')),
-      !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, t('popoverEmptyKbs')),
+      !loadingMeta && kbs.length === 0 && h('span', { className: 'weknora-caption', style: { padding: '6px 8px' } }, tenantRestricted ? t('popoverNoTenantKb') : t('popoverEmptyKbs')),
       !loadingMeta && kbs.length > 0 && !isSearching && h('label', {
         className: `weknora-popover-item is-default-row${scopeState.defaultRowChecked ? ' is-selected' : ''}`,
       },

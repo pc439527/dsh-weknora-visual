@@ -292,6 +292,10 @@ const ERRORS = {
   INVALID_CONFIG: 'WeKnora 配置无效，请检查服务地址、租户 ID 或外部图片源配置。',
   INVALID_QUERY: '请输入要查询的问题或关键词。',
   WRITE_DISABLED: '当前处于只读保护模式，未开启知识库写入权限。请打开 DSH「设置 → WeKnora 知识库」开启「允许写入知识库」开关后重试。',
+  TENANT_PLUGIN_DENIED: '当前账号未获授权使用 WeKnora 知识库插件，请联系管理员在多租户控制台开通。',
+  TENANT_NO_KB_AUTHORIZED: '当前账号尚未获授权访问任何 WeKnora 知识库空间，请联系管理员在多租户控制台分配。',
+  TENANT_WRITE_DENIED: '当前账号仅有知识库只读权限，无权写入、上传或删除知识库内容。',
+  TENANT_ADMIN_ONLY: '该操作仅限系统管理员执行。',
   MODE_DISABLED: '当前会话未开启 WeKnora 知识库开关。',
   MODE_SESSION_UNAVAILABLE: 'WeKnora 无法识别本次工具调用所属的会话。',
   UNAUTHORIZED_KNOWLEDGE_BASE: '指定的知识库不存在，或当前 API Key 无权访问。可先运行 /weknora-kbs 查看可用知识库。',
@@ -307,6 +311,15 @@ const ERRORS = {
 function messageFor(error, signal) {
   if (signal?.aborted) return ERRORS.CANCELLED;
   if (error instanceof WeknoraError) {
+    if (error.code === 'TENANT_PLUGIN_DENIED'
+      || error.code === 'TENANT_NO_KB_AUTHORIZED'
+      || error.code === 'TENANT_WRITE_DENIED'
+      || error.code === 'TENANT_ADMIN_ONLY') {
+      return error.detail || error.message || ERRORS[error.code];
+    }
+    if (error.code === 'UNAUTHORIZED_KNOWLEDGE_BASE' && error.status === 403 && error.message) {
+      return error.message;
+    }
     if (error.status === 401) return 'WeKnora 拒绝了当前 API Key（401），请检查设置中的密钥。';
     if (error.status === 403) return 'WeKnora 拒绝访问（403），请检查该 Key 是否具有检索与问答权限。';
     if (error.status === 429) return 'WeKnora 请求频率受限（429），请稍后再试。';
@@ -315,6 +328,19 @@ function messageFor(error, signal) {
   }
   return 'WeKnora 插件无法完成此次查询。';
 }
+
+const PLUGIN_BRIDGE_SYMBOL = Symbol.for('dsh.plugin.bridge.v1');
+const UNRESTRICTED_POLICY = Object.freeze({
+  active: false,
+  authenticated: true,
+  userId: '',
+  username: '',
+  role: 'none',
+  isAdmin: true,
+  pluginAllowed: true,
+  allowedKnowledgeBases: null,
+  allowWrite: true,
+});
 
 export function parseCommandArgs(rawInput) {
   const input = typeof rawInput === 'string' ? rawInput.trim() : '';
@@ -515,9 +541,105 @@ export function apply(ctx, config) {
   let cachedModeStore = null;
   let cachedEffectiveConfig = null;
   const kbNameById = new Map();
+  const docKbById = new Map();
   const kbEnabledConversations = new Set();
   let disposed = false;
   let activeToolDisposers = [];
+
+  const getMultiTenancyBridge = () => {
+    const candidate = ctx.multiTenancy
+      ?? (typeof ctx.get === 'function' ? ctx.get('multiTenancy') : undefined)
+      ?? globalThis[PLUGIN_BRIDGE_SYMBOL]?.multiTenancy;
+    if (!candidate || typeof candidate.isEnabled !== 'function') return null;
+    try {
+      return candidate.isEnabled() ? candidate : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const normalizeTenantPolicy = (raw) => {
+    if (!raw || typeof raw !== 'object' || !raw.active) return UNRESTRICTED_POLICY;
+    return {
+      active: true,
+      authenticated: Boolean(raw.authenticated),
+      userId: typeof raw.userId === 'string' ? raw.userId : '',
+      username: typeof raw.username === 'string' ? raw.username : '',
+      role: raw.role === 'admin' || raw.role === 'user' ? raw.role : 'none',
+      isAdmin: Boolean(raw.isAdmin),
+      pluginAllowed: Boolean(raw.pluginAllowed),
+      allowedKnowledgeBases: raw.allowedKnowledgeBases === null
+        ? null
+        : (Array.isArray(raw.allowedKnowledgeBases)
+          ? [...new Set(raw.allowedKnowledgeBases.map(s => String(s ?? '').trim()).filter(Boolean))]
+          : []),
+      allowWrite: Boolean(raw.allowWrite),
+    };
+  };
+
+  const resolveRequestTenantPolicy = (request) => {
+    const bridge = getMultiTenancyBridge();
+    if (!bridge || typeof bridge.getKnowledgePolicyForRequest !== 'function') return UNRESTRICTED_POLICY;
+    try {
+      return normalizeTenantPolicy(bridge.getKnowledgePolicyForRequest(request));
+    } catch {
+      return UNRESTRICTED_POLICY;
+    }
+  };
+
+  const resolveSessionTenantPolicy = (convKey) => {
+    const bridge = getMultiTenancyBridge();
+    if (!bridge || typeof bridge.getKnowledgePolicyForSession !== 'function') return UNRESTRICTED_POLICY;
+    try {
+      return normalizeTenantPolicy(bridge.getKnowledgePolicyForSession(convKey || ''));
+    } catch {
+      return UNRESTRICTED_POLICY;
+    }
+  };
+
+  const getAllowedKbSet = (policy) => {
+    if (!policy?.active || policy.allowedKnowledgeBases === null) return null;
+    return new Set(policy.allowedKnowledgeBases);
+  };
+
+  const assertTenantPluginAllowed = (policy) => {
+    if (!policy?.active) return;
+    if (!policy.authenticated || !policy.pluginAllowed) {
+      throw new WeknoraError('TENANT_PLUGIN_DENIED', ERRORS.TENANT_PLUGIN_DENIED, 403);
+    }
+  };
+
+  const assertTenantWriteAllowed = (policy, { requireAdmin = false } = {}) => {
+    if (!policy?.active) return;
+    assertTenantPluginAllowed(policy);
+    if (requireAdmin && !policy.isAdmin) {
+      throw new WeknoraError('TENANT_ADMIN_ONLY', ERRORS.TENANT_ADMIN_ONLY, 403);
+    }
+    if (!policy.isAdmin && !policy.allowWrite) {
+      throw new WeknoraError('TENANT_WRITE_DENIED', ERRORS.TENANT_WRITE_DENIED, 403);
+    }
+  };
+
+  const filterKbRowsForPolicy = (rows, policy) => {
+    const list = Array.isArray(rows) ? rows : [];
+    const allowedSet = getAllowedKbSet(policy);
+    if (allowedSet === null) return list;
+    return list.filter(row => row && allowedSet.has(row.id));
+  };
+
+  const rememberDocKb = (docId, kbId) => {
+    const cleanDoc = typeof docId === 'string' ? docId.trim() : '';
+    const cleanKb = typeof kbId === 'string' ? kbId.trim() : '';
+    if (!cleanDoc || !cleanKb) return;
+    docKbById.delete(cleanDoc);
+    docKbById.set(cleanDoc, cleanKb);
+    if (docKbById.size > 2_000) {
+      const oldest = docKbById.keys().next().value;
+      docKbById.delete(oldest);
+    }
+  };
+
+  const userScopeFor = (policy) => (policy?.active && policy.userId ? policy.userId : '');
 
   const rememberKbRows = (rows) => {
     if (!Array.isArray(rows)) return;
@@ -604,20 +726,24 @@ export function apply(ctx, config) {
     return { value: '', source: 'none' };
   };
 
-  const computeScope = async () => {
+  const computeScope = async (userScopeId = '') => {
     const effective = await getEffectiveConfig();
     const direct = typeof effective.apiKey === 'string' ? effective.apiKey.trim() : '';
     const keyFingerprint = direct
       ? `direct:${createHash('sha256').update(direct).digest('hex').slice(0, 16)}`
       : `env:${effective.apiKeyEnv}`;
-    return JSON.stringify([
+    const baseScope = [
       'weknora-visual-image-v2',
       safeNormalizeUrl(effective.baseUrl),
       effective.tenantId ?? '',
       keyFingerprint,
       [...(effective.knowledgeBaseIds ?? [])].sort(),
       [...(effective.storageOrigins ?? [])].sort(),
-    ]);
+    ];
+    if (typeof userScopeId === 'string' && userScopeId.trim()) {
+      baseScope.push(`tenant:${userScopeId.trim()}`);
+    }
+    return JSON.stringify(baseScope);
   };
 
   const makeClient = async () => {
@@ -755,43 +881,148 @@ export function apply(ctx, config) {
     return { convKey, state };
   };
 
+  const resolveAuthorizedKbIds = async (requestedTargets, policy, signal) => {
+    assertTenantPluginAllowed(policy);
+    const allowedSet = getAllowedKbSet(policy);
+    if (allowedSet === null) return requestedTargets;
+    if (allowedSet.size === 0) {
+      throw new WeknoraError('TENANT_NO_KB_AUTHORIZED', ERRORS.TENANT_NO_KB_AUTHORIZED, 403);
+    }
+    const list = Array.isArray(requestedTargets)
+      ? requestedTargets.map(s => String(s ?? '').trim()).filter(Boolean)
+      : [];
+    if (!list.length) return [...allowedSet];
+
+    const client = await makeClient();
+    const allKbs = await client.listKnowledgeBases(signal);
+    rememberKbRows(allKbs);
+    const resolvedIds = [];
+    for (const target of list) {
+      const lower = target.toLowerCase();
+      const matched = allKbs.find(kb => kb.id === target)
+        ?? allKbs.find(kb => typeof kb.name === 'string' && kb.name.trim().toLowerCase() === lower);
+      if (!matched || !allowedSet.has(matched.id)) {
+        throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', `无权访问知识库 "${target}"，请联系管理员在多租户控制台授权。`, 403);
+      }
+      resolvedIds.push(matched.id);
+    }
+    return [...new Set(resolvedIds)];
+  };
+
+  const resolveAuthorizedSingleKb = async (explicitKbTarget, convKey = '', policy = UNRESTRICTED_POLICY, signal) => {
+    assertTenantPluginAllowed(policy);
+    const allowedSet = getAllowedKbSet(policy);
+    if (allowedSet === null) {
+      return resolveDefaultSingleKb(explicitKbTarget, convKey);
+    }
+    if (allowedSet.size === 0) {
+      throw new WeknoraError('TENANT_NO_KB_AUTHORIZED', ERRORS.TENANT_NO_KB_AUTHORIZED, 403);
+    }
+    const cleanExplicit = typeof explicitKbTarget === 'string' ? explicitKbTarget.trim() : '';
+    if (cleanExplicit) {
+      const resolved = await resolveAuthorizedKbIds([cleanExplicit], policy, signal);
+      return resolved[0];
+    }
+    const state = await getSessionModeState(convKey);
+    const firstSessionAllowed = Array.isArray(state.knowledgeBaseIds)
+      ? state.knowledgeBaseIds.find(id => allowedSet.has(id))
+      : '';
+    if (firstSessionAllowed) return firstSessionAllowed;
+    const effective = await getEffectiveConfig();
+    const firstDefaultAllowed = Array.isArray(effective.knowledgeBaseIds)
+      ? effective.knowledgeBaseIds.find(id => allowedSet.has(id))
+      : '';
+    return firstDefaultAllowed || [...allowedSet][0];
+  };
+
+  const assertKnowledgeDocAuthorized = async (knowledgeId, hintKbId, policy, signal) => {
+    assertTenantPluginAllowed(policy);
+    const allowedSet = getAllowedKbSet(policy);
+    if (allowedSet === null) return;
+    if (allowedSet.size === 0) {
+      throw new WeknoraError('TENANT_NO_KB_AUTHORIZED', ERRORS.TENANT_NO_KB_AUTHORIZED, 403);
+    }
+    const cleanDocId = typeof knowledgeId === 'string' ? knowledgeId.trim() : '';
+    if (!cleanDocId) {
+      throw new WeknoraError('INVALID_QUERY', 'Enter a valid document ID.');
+    }
+    const cleanHint = typeof hintKbId === 'string' ? hintKbId.trim() : '';
+    if (cleanHint && !allowedSet.has(cleanHint)) {
+      throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', '无权访问该知识库空间下的文档。', 403);
+    }
+    let ownerKbId = docKbById.get(cleanDocId) || '';
+    if (!ownerKbId) {
+      try {
+        const client = await makeClient();
+        const info = await client.getKnowledge(cleanDocId, signal);
+        if (info?.knowledgeBaseId) {
+          ownerKbId = info.knowledgeBaseId;
+          rememberDocKb(cleanDocId, ownerKbId);
+        }
+      } catch {
+        ownerKbId = '';
+      }
+    }
+    if (!ownerKbId || !allowedSet.has(ownerKbId)) {
+      throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', '无权访问该文档（不属于当前账号已授权的知识库空间）。', 403);
+    }
+  };
+
   const ask = async (question, signal, options = {}) => {
     if (typeof question !== 'string' || !question.trim()) throw new WeknoraError('INVALID_QUERY');
+    const policy = options.policy ?? resolveSessionTenantPolicy(options.convKey);
+    assertTenantPluginAllowed(policy);
     const effective = await getEffectiveConfig();
     const client = await makeClient();
     const runtime = await resolveRuntimeOptions(options, effective, options.convKey);
+    const authorizedKbIds = await resolveAuthorizedKbIds(runtime.knowledgeBaseIds, policy, signal);
     const result = await client.ask(question, signal, {
       ...options,
-      knowledgeBaseIds: runtime.knowledgeBaseIds,
+      knowledgeBaseIds: authorizedKbIds,
       mode: runtime.mode,
       agentId: runtime.agentId,
       webSearchEnabled: runtime.webSearchEnabled,
     });
-    return prepareResult(result, ctx.credentials, await computeScope());
+    return prepareResult(result, ctx.credentials, await computeScope(userScopeFor(policy)));
   };
 
   const search = async (query, signal, options = {}) => {
     if (typeof query !== 'string' || !query.trim()) throw new WeknoraError('INVALID_QUERY');
+    const policy = options.policy ?? resolveSessionTenantPolicy(options.convKey);
+    assertTenantPluginAllowed(policy);
     const effective = await getEffectiveConfig();
     const client = await makeClient();
     const runtime = await resolveRuntimeOptions(options, effective, options.convKey);
+    const authorizedKbIds = await resolveAuthorizedKbIds(runtime.knowledgeBaseIds, policy, signal);
     const result = await client.search(query, signal, {
       matchCount: effective.defaultSearchCount,
       ...options,
-      knowledgeBaseIds: runtime.knowledgeBaseIds,
+      knowledgeBaseIds: authorizedKbIds,
     });
-    return prepareSearchResult(result, ctx.credentials, await computeScope());
+    return prepareSearchResult(result, ctx.credentials, await computeScope(userScopeFor(policy)));
   };
 
-  const listDocsOrFaq = async (kbTarget, signal, { keyword = '', tagId = '', page = 1, pageSize = 20 } = {}) => {
+  const listDocsOrFaq = async (kbTarget, signal, { keyword = '', tagId = '', page = 1, pageSize = 20, policy = UNRESTRICTED_POLICY } = {}) => {
+    assertTenantPluginAllowed(policy);
+    const allowedSet = getAllowedKbSet(policy);
     const client = await makeClient();
     const allKbs = await client.listKnowledgeBases(signal);
+    rememberKbRows(allKbs);
     const effective = await getEffectiveConfig();
-    const targetNameOrId = kbTarget || (effective.knowledgeBaseIds?.[0]) || '';
+    const pool = allowedSet === null ? allKbs : allKbs.filter(kb => allowedSet.has(kb.id));
+    if (allowedSet !== null && allowedSet.size === 0) {
+      throw new WeknoraError('TENANT_NO_KB_AUTHORIZED', ERRORS.TENANT_NO_KB_AUTHORIZED, 403);
+    }
+    const targetNameOrId = kbTarget
+      || (allowedSet === null ? (effective.knowledgeBaseIds?.[0] || '') : (pool[0]?.id || ''));
     const matchedKb = targetNameOrId
-      ? allKbs.find(kb => kb.id === targetNameOrId
+      ? pool.find(kb => kb.id === targetNameOrId
         || (typeof kb.name === 'string' && kb.name.trim().toLowerCase() === targetNameOrId.trim().toLowerCase()))
-      : allKbs[0];
+      : pool[0];
+    if (allowedSet !== null && !matchedKb) {
+      throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', '无权访问指定的知识库空间。', 403);
+    }
+    const effectiveKbTarget = matchedKb?.id || kbTarget;
     if (matchedKb?.type === 'faq') {
       try {
         const faq = await client.listFaq(matchedKb.id, signal, { keyword, page, pageSize });
@@ -814,36 +1045,55 @@ export function apply(ctx, config) {
         if (!(error instanceof WeknoraError) || ![404, 405, 501].includes(error.status)) throw error;
       }
     }
-    const docs = await client.listDocuments(kbTarget, signal, { keyword, tagId, page, pageSize });
+    const docs = await client.listDocuments(effectiveKbTarget, signal, { keyword, tagId, page, pageSize });
+    for (const doc of (docs.documents ?? [])) {
+      if (doc?.id && docs.knowledgeBase?.id) rememberDocKb(doc.id, docs.knowledgeBase.id);
+    }
     return { ...docs, isFaq: false };
   };
 
-  const ensureWriteAllowed = async () => {
+  const ensureWriteAllowed = async (policy = UNRESTRICTED_POLICY) => {
     const effective = await getEffectiveConfig();
     if (!effective.allowWrite) {
       throw new WeknoraError('WRITE_DISABLED', ERRORS.WRITE_DISABLED);
     }
+    assertTenantWriteAllowed(policy);
   };
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: IMAGE_ROUTE,
     methods: ['GET'],
     requestBody: 'buffered',
-    fetch: createImageHandler({ connection: ctx.connection, credentials: ctx.credentials, getScope: computeScope, makeClient }),
+    fetch: createImageHandler({
+      connection: ctx.connection,
+      credentials: ctx.credentials,
+      getScope: computeScope,
+      makeClient,
+      resolvePolicy: resolveRequestTenantPolicy,
+    }),
   }), 'WeKnora image route');
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: SETTINGS_ROUTE,
     methods: ['GET', 'POST'],
     requestBody: 'buffered',
-    fetch: createSettingsHandler({ connection: ctx.connection, getPublicSettings, updateSettings }),
+    fetch: createSettingsHandler({
+      connection: ctx.connection,
+      getPublicSettings,
+      updateSettings,
+      resolvePolicy: resolveRequestTenantPolicy,
+    }),
   }), 'WeKnora settings route');
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: TEST_ROUTE,
     methods: ['POST'],
     requestBody: 'buffered',
-    fetch: createTestHandler({ connection: ctx.connection, testConnection }),
+    fetch: createTestHandler({
+      connection: ctx.connection,
+      testConnection,
+      resolvePolicy: resolveRequestTenantPolicy,
+    }),
   }), 'WeKnora test route');
 
   ctx.effect(() => ctx.connection.fetch.register({
@@ -852,27 +1102,44 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: createWorkbenchHandler({
       connection: ctx.connection,
+      resolvePolicy: resolveRequestTenantPolicy,
       handlers: {
-        async get(action, params, signal) {
+        async get(action, params, signal, policy = UNRESTRICTED_POLICY) {
+          assertTenantPluginAllowed(policy);
           const client = await makeClient();
           if (action === 'kbs') {
             const effective = await getEffectiveConfig();
             const rows = await client.listKnowledgeBases(signal, { force: true });
             rememberKbRows(rows);
+            const visibleRows = filterKbRowsForPolicy(rows, policy);
             const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
+            const effectiveActions = policy.active && !policy.isAdmin
+              ? {
+                ...effective.workbenchActions,
+                createKb: false,
+                ...(policy.allowWrite ? {} : { addDoc: false, manageTags: false, delete: false }),
+              }
+              : effective.workbenchActions;
             return {
-              knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
-              workbenchActions: effective.workbenchActions,
+              knowledgeBases: visibleRows.map(row => summarizeKb(row, configuredSet)),
+              workbenchActions: effectiveActions,
               workbenchNotice: effective.workbenchNotice,
+              tenantPolicy: {
+                active: Boolean(policy.active),
+                isAdmin: Boolean(policy.isAdmin),
+                allowWrite: Boolean(policy.allowWrite),
+                allowedCount: policy.allowedKnowledgeBases === null ? null : policy.allowedKnowledgeBases.length,
+              },
             };
           }
           if (action === 'docs') {
-            const kbId = params.get('kbId') || '';
+            const rawKbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(rawKbId, '', policy, signal);
             const keyword = params.get('keyword') || '';
             const tagId = params.get('tagId') || '';
             const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
             const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') || '50', 10) || 50));
-            const res = await listDocsOrFaq(kbId, signal, { keyword, tagId, page, pageSize });
+            const res = await listDocsOrFaq(kbId, signal, { keyword, tagId, page, pageSize, policy });
             let tags = [];
             try {
               tags = await client.listTags(res.knowledgeBase.id, signal);
@@ -884,34 +1151,35 @@ export function apply(ctx, config) {
           if (action === 'chunks') {
             const knowledgeId = params.get('knowledgeId') || '';
             const kbId = params.get('kbId') || '';
+            await assertKnowledgeDocAuthorized(knowledgeId, kbId, policy, signal);
             const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
             const pageSize = Math.min(100, Math.max(1, Number.parseInt(params.get('pageSize') || '30', 10) || 30));
             const raw = await client.listChunks(knowledgeId, signal, { kbId, page, pageSize });
-            return prepareChunksResult(raw, ctx.credentials, await computeScope());
+            return prepareChunksResult(raw, ctx.credentials, await computeScope(userScopeFor(policy)));
           }
           if (action === 'wiki-pages') {
-            const kbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(params.get('kbId') || '', '', policy, signal);
             const keyword = params.get('keyword') || '';
             const pageType = params.get('pageType') || '';
             return client.listWikiPages(kbId, signal, { keyword, pageType });
           }
           if (action === 'wiki-index') {
-            const kbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(params.get('kbId') || '', '', policy, signal);
             const raw = await client.getWikiIndex(kbId, signal);
-            return prepareWikiPageResult(raw, ctx.credentials, await computeScope());
+            return prepareWikiPageResult(raw, ctx.credentials, await computeScope(userScopeFor(policy)));
           }
           if (action === 'wiki-page') {
-            const kbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(params.get('kbId') || '', '', policy, signal);
             const slug = params.get('slug') || '';
             const raw = await client.getWikiPage(kbId, slug, signal);
-            return prepareWikiPageResult(raw, ctx.credentials, await computeScope());
+            return prepareWikiPageResult(raw, ctx.credentials, await computeScope(userScopeFor(policy)));
           }
           if (action === 'wiki-graph') {
-            const kbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(params.get('kbId') || '', '', policy, signal);
             return client.getWikiGraph(kbId, signal);
           }
           if (action === 'graph-search') {
-            const kbId = params.get('kbId') || '';
+            const kbId = await resolveAuthorizedSingleKb(params.get('kbId') || '', '', policy, signal);
             const query = params.get('query') || '';
             return client.searchGraph(kbId, query, signal);
           }
@@ -925,23 +1193,31 @@ export function apply(ctx, config) {
               knowledgeBaseIds: kbId ? [kbId] : undefined,
               tagIds: tagId ? [tagId] : undefined,
               matchCount,
+              policy,
             });
           }
           if (action === 'xlsx-preview') {
             const knowledgeId = params.get('knowledgeId') || '';
+            const kbId = params.get('kbId') || '';
+            await assertKnowledgeDocAuthorized(knowledgeId, kbId, policy, signal);
             const file = await client.downloadKnowledgeFile(knowledgeId, signal);
             return parseXlsxBuffer(file.bytes);
           }
           throw new Error('Unknown workbench action.');
         },
-        async download(params, signal) {
+        async download(params, signal, policy = UNRESTRICTED_POLICY) {
+          assertTenantPluginAllowed(policy);
           const client = await makeClient();
           const knowledgeId = params.get('knowledgeId') || '';
+          const kbId = params.get('kbId') || '';
+          await assertKnowledgeDocAuthorized(knowledgeId, kbId, policy, signal);
           return client.downloadKnowledgeFile(knowledgeId, signal);
         },
-        async post(action, body, signal) {
+        async post(action, body, signal, policy = UNRESTRICTED_POLICY) {
+          assertTenantPluginAllowed(policy);
           const client = await makeClient();
           if (action === 'create-kb') {
+            assertTenantWriteAllowed(policy, { requireAdmin: true });
             const kb = await client.createKnowledgeBase({
               name: body.name,
               description: body.description,
@@ -949,37 +1225,52 @@ export function apply(ctx, config) {
             }, signal);
             return { knowledgeBase: kb };
           }
+          assertTenantWriteAllowed(policy);
           if (action === 'save-manual') {
-            const doc = await client.saveManualKnowledge(body.kbId, {
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            const doc = await client.saveManualKnowledge(kbId, {
               title: body.title,
               content: body.content,
               tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
             }, signal);
+            if (doc?.id && doc?.knowledgeBase?.id) rememberDocKb(doc.id, doc.knowledgeBase.id);
             if (doc?.knowledgeBase?.id) {
-              await saveModeStorePatch(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
+              const updated = await saveModeStorePatch(ctx.credentials, { lastSaveKbId: doc.knowledgeBase.id });
+              cachedModeStore = updated.store;
             }
             return { document: doc };
           }
           if (action === 'import-url') {
-            const doc = await client.importUrlKnowledge(body.kbId, {
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            const doc = await client.importUrlKnowledge(kbId, {
               url: body.url,
               title: body.title,
               tagIds: Array.isArray(body.tagIds) ? body.tagIds : undefined,
             }, signal);
+            if (doc?.id && doc?.knowledgeBase?.id) rememberDocKb(doc.id, doc.knowledgeBase.id);
             return { document: doc };
           }
           if (action === 'create-tag') {
-            const tag = await client.createTag(body.kbId, body.name, signal);
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            const tag = await client.createTag(kbId, body.name, signal);
             return { tag };
           }
           if (action === 'update-tag') {
-            const tag = await client.updateTag(body.kbId, body.tagId, body.name, signal);
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            const tag = await client.updateTag(kbId, body.tagId, body.name, signal);
             return { tag };
           }
           if (action === 'delete-tag') {
-            return client.deleteTag(body.kbId, body.tagId, signal);
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            return client.deleteTag(kbId, body.tagId, signal);
           }
           if (action === 'assign-tag') {
+            const rawIds = Array.isArray(body.knowledgeIds)
+              ? body.knowledgeIds
+              : (body.knowledgeId ? [body.knowledgeId] : []);
+            for (const docId of rawIds) {
+              await assertKnowledgeDocAuthorized(docId, body.kbId, policy, signal);
+            }
             return client.assignKnowledgeTag(body.knowledgeIds ?? body.knowledgeId, body.tagId ?? '', signal);
           }
           if (action === 'batch-delete-docs') {
@@ -987,6 +1278,9 @@ export function apply(ctx, config) {
               ? [...new Set(body.knowledgeIds.map(v => String(v ?? '').trim()).filter(Boolean))]
               : [];
             if (!ids.length) throw new Error('Select at least one document to delete.');
+            for (const id of ids) {
+              await assertKnowledgeDocAuthorized(id, body.kbId, policy, signal);
+            }
             const deletedIds = [];
             for (const id of ids) {
               await client.deleteKnowledge(id, signal);
@@ -995,7 +1289,8 @@ export function apply(ctx, config) {
             return { deleted: deletedIds.length, ids: deletedIds };
           }
           if (action === 'create-faq') {
-            const entry = await client.createFaqEntry(body.kbId, {
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            const entry = await client.createFaqEntry(kbId, {
               question: body.question,
               answer: body.answer,
               similarQuestions: body.similarQuestions,
@@ -1003,7 +1298,8 @@ export function apply(ctx, config) {
             return { entry };
           }
           if (action === 'update-faq') {
-            return client.updateFaqEntry(body.kbId, body.entryId, {
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            return client.updateFaqEntry(kbId, body.entryId, {
               question: body.question,
               answer: body.answer,
               similarQuestions: body.similarQuestions,
@@ -1011,16 +1307,20 @@ export function apply(ctx, config) {
             }, signal);
           }
           if (action === 'delete-faq') {
-            return client.deleteFaqEntry(body.kbId, body.entryId, signal);
+            const kbId = await resolveAuthorizedSingleKb(body.kbId, '', policy, signal);
+            return client.deleteFaqEntry(kbId, body.entryId, signal);
           }
           if (action === 'delete-doc') {
+            await assertKnowledgeDocAuthorized(body.knowledgeId, body.kbId, policy, signal);
             return client.deleteKnowledge(body.knowledgeId, signal);
           }
           throw new Error('Unknown workbench action.');
         },
-        async upload(form, signal) {
+        async upload(form, signal, policy = UNRESTRICTED_POLICY) {
+          assertTenantWriteAllowed(policy);
           const client = await makeClient();
-          const kbId = String(form.get('kbId') || '').trim();
+          const rawKbId = String(form.get('kbId') || '').trim();
+          const kbId = await resolveAuthorizedSingleKb(rawKbId, '', policy, signal);
           const file = form.get('file');
           const rawTagId = String(form.get('tagId') || '').trim();
           if (!file || typeof file.arrayBuffer !== 'function') {
@@ -1033,12 +1333,16 @@ export function apply(ctx, config) {
             bytes,
             tagIds: rawTagId ? [rawTagId] : undefined,
           }, signal);
+          if (doc?.id && doc?.knowledgeBase?.id) rememberDocKb(doc.id, doc.knowledgeBase.id);
           return { document: doc };
         },
-        async del(action, params, signal) {
+        async del(action, params, signal, policy = UNRESTRICTED_POLICY) {
+          assertTenantWriteAllowed(policy);
           const client = await makeClient();
           if (action === 'doc') {
-            return client.deleteKnowledge(params.get('knowledgeId') || '', signal);
+            const knowledgeId = params.get('knowledgeId') || '';
+            await assertKnowledgeDocAuthorized(knowledgeId, params.get('kbId') || '', policy, signal);
+            return client.deleteKnowledge(knowledgeId, signal);
           }
           throw new Error('Unknown workbench delete action.');
         },
@@ -1046,11 +1350,24 @@ export function apply(ctx, config) {
     }),
   }), 'WeKnora workbench route');
 
-  const buildModePayload = async ({ conversationId = '', includeMeta = false, signal } = {}) => {
+  const buildModePayload = async ({ conversationId = '', includeMeta = false, signal, policy = UNRESTRICTED_POLICY } = {}) => {
     const convKey = normalizeConversationKey(conversationId);
     const state = await getSessionModeState(convKey);
     const effective = await getEffectiveConfig();
-    const effectiveKbs = Array.isArray(state.knowledgeBaseIds) ? state.knowledgeBaseIds : effective.knowledgeBaseIds;
+    const allowedSet = getAllowedKbSet(policy);
+    const filterIds = (ids) => {
+      if (!Array.isArray(ids)) return ids;
+      return allowedSet === null ? ids : ids.filter(id => allowedSet.has(id));
+    };
+    const filteredOverrideKbs = state.knowledgeBaseIds === null ? null : filterIds(state.knowledgeBaseIds);
+    const filteredDefaultKbs = allowedSet === null
+      ? effective.knowledgeBaseIds
+      : (effective.knowledgeBaseIds.length > 0
+        ? effective.knowledgeBaseIds.filter(id => allowedSet.has(id))
+        : [...allowedSet]);
+    const effectiveKbs = Array.isArray(filteredOverrideKbs) && filteredOverrideKbs.length > 0
+      ? filteredOverrideKbs
+      : filteredDefaultKbs;
     const effectiveChatMode = state.chatMode ?? effective.defaultChatMode;
     const effectiveAgentId = state.agentId !== null ? state.agentId : effective.defaultAgentId;
     let knowledgeBases = [];
@@ -1066,7 +1383,7 @@ export function apply(ctx, config) {
         const selectedSet = new Set(effectiveKbs ?? []);
         if (kbRows.status === 'fulfilled') {
           rememberKbRows(kbRows.value);
-          knowledgeBases = kbRows.value.map(row => summarizeKb(row, selectedSet));
+          knowledgeBases = filterKbRowsForPolicy(kbRows.value, policy).map(row => summarizeKb(row, selectedSet));
         }
         if (agentRows.status === 'fulfilled') {
           agents = agentRows.value;
@@ -1082,12 +1399,13 @@ export function apply(ctx, config) {
     const effectiveWebSearch = webSearchAvailable
       ? (state.webSearchEnabled !== null ? state.webSearchEnabled : effective.webSearchEnabled)
       : false;
+    const noAuthorizedKbs = allowedSet !== null && allowedSet.size === 0;
     const payload = {
       conversationId: convKey,
-      enabled: state.enabled,
+      enabled: noAuthorizedKbs ? false : state.enabled,
       webSearchAvailable,
       overrides: {
-        knowledgeBaseIds: state.knowledgeBaseIds,
+        knowledgeBaseIds: filteredOverrideKbs,
         chatMode: state.chatMode,
         agentId: state.agentId,
         webSearchEnabled: state.webSearchEnabled,
@@ -1099,12 +1417,18 @@ export function apply(ctx, config) {
         webSearchEnabled: effectiveWebSearch,
       },
       defaults: {
-        knowledgeBaseIds: effective.knowledgeBaseIds,
+        knowledgeBaseIds: filteredDefaultKbs,
         chatMode: effective.defaultChatMode,
         agentId: effective.defaultAgentId,
         webSearchEnabled: webSearchAvailable ? effective.webSearchEnabled : false,
       },
-      lastSaveKbId: state.lastSaveKbId || '',
+      lastSaveKbId: state.lastSaveKbId && (allowedSet === null || allowedSet.has(state.lastSaveKbId))
+        ? state.lastSaveKbId
+        : '',
+      ...(policy?.active ? {
+        tenantRestricted: !policy.isAdmin,
+        tenantAllowedCount: allowedSet === null ? null : allowedSet.size,
+      } : {}),
     };
     if (includeMeta) {
       payload.knowledgeBases = knowledgeBases;
@@ -1120,11 +1444,24 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: createModeHandler({
       connection: ctx.connection,
+      resolvePolicy: resolveRequestTenantPolicy,
       getModeState: buildModePayload,
-      updateModeState: async (patch, { conversationId = '' } = {}) => {
+      updateModeState: async (patch, { conversationId = '', policy = UNRESTRICTED_POLICY } = {}) => {
+        const allowedSet = getAllowedKbSet(policy);
+        if (allowedSet !== null) {
+          if (patch.enabled === true && allowedSet.size === 0) {
+            throw new WeknoraError('TENANT_NO_KB_AUTHORIZED', ERRORS.TENANT_NO_KB_AUTHORIZED, 403);
+          }
+          if (Array.isArray(patch.knowledgeBaseIds)) {
+            const invalid = patch.knowledgeBaseIds.filter(id => !allowedSet.has(String(id ?? '').trim()));
+            if (invalid.length > 0) {
+              throw new WeknoraError('UNAUTHORIZED_KNOWLEDGE_BASE', '无权访问所选知识库空间，请联系管理员授权。', 403);
+            }
+          }
+        }
         const updated = await saveModeStorePatch(ctx.credentials, patch, conversationId);
         cachedModeStore = updated.store;
-        return buildModePayload({ conversationId, includeMeta: false });
+        return buildModePayload({ conversationId, includeMeta: false, policy });
       },
     }),
   }), 'WeKnora mode route');
@@ -1187,12 +1524,18 @@ export function apply(ctx, config) {
     definitionId: '@local/dsh-weknora-visual/kbs',
     name: 'weknora-kbs',
     description: '列出当前 WeKnora API Key 可访问的所有知识库',
-    async handler({ signal }) {
+    async handler(event) {
+      const { signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-kbs invoked`);
       try {
+        const convKey = extractConversationKey(event);
+        const policy = resolveSessionTenantPolicy(convKey);
+        assertTenantPluginAllowed(policy);
         const effective = await getEffectiveConfig();
         const client = await makeClient();
         const rows = await client.listKnowledgeBases(signal, { force: true });
+        rememberKbRows(rows);
+        const visibleRows = filterKbRowsForPolicy(rows, policy);
         const configuredSet = new Set(effective.knowledgeBaseIds ?? []);
         return {
           kind: 'success',
@@ -1200,7 +1543,7 @@ export function apply(ctx, config) {
             version: 1,
             kind: 'kbs',
             configuredIds: effective.knowledgeBaseIds ?? [],
-            knowledgeBases: rows.map(row => summarizeKb(row, configuredSet)),
+            knowledgeBases: visibleRows.map(row => summarizeKb(row, configuredSet)),
           }),
         };
       } catch (error) {
@@ -1213,17 +1556,27 @@ export function apply(ctx, config) {
     definitionId: '@local/dsh-weknora-visual/status',
     name: 'weknora-status',
     description: '检查 WeKnora 插件配置、鉴权状态与服务器连通性',
-    async handler({ signal }) {
+    async handler(event) {
+      const { signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-status invoked`);
+      const convKey = extractConversationKey(event);
+      const policy = resolveSessionTenantPolicy(convKey);
+      try {
+        assertTenantPluginAllowed(policy);
+      } catch (error) {
+        return { kind: 'error', text: messageFor(error, signal) };
+      }
       const effective = await getEffectiveConfig();
       const configuredBaseUrl = typeof effective.baseUrl === 'string' ? effective.baseUrl.trim() : '';
       const keyInfo = await resolveApiKey(effective);
       const basePayload = {
         version: 1,
         kind: 'status',
-        baseUrl: configuredBaseUrl,
-        authSource: keyInfo.source,
-        configuredKbCount: (effective.knowledgeBaseIds ?? []).length,
+        baseUrl: policy.active && !policy.isAdmin ? '(管理员已配置)' : configuredBaseUrl,
+        authSource: policy.active && !policy.isAdmin ? 'config' : keyInfo.source,
+        configuredKbCount: policy.active && policy.allowedKnowledgeBases !== null
+          ? policy.allowedKnowledgeBases.length
+          : (effective.knowledgeBaseIds ?? []).length,
       };
       if (!configuredBaseUrl) {
         return { kind: 'success', text: JSON.stringify({ ...basePayload, ok: false, error: ERRORS.MISSING_BASE_URL }) };
@@ -1234,18 +1587,20 @@ export function apply(ctx, config) {
       try {
         const client = await makeClient();
         const status = await client.checkConnection(signal);
+        rememberKbRows(status.knowledgeBases);
+        const visibleKbs = filterKbRowsForPolicy(status.knowledgeBases, policy);
         return {
           kind: 'success',
           text: JSON.stringify({
             ...basePayload,
             ok: true,
-            baseUrl: status.baseUrl,
+            baseUrl: policy.active && !policy.isAdmin ? '(管理员已配置)' : status.baseUrl,
             latencyMs: status.latencyMs,
-            accessibleKbCount: status.knowledgeBases.length,
+            accessibleKbCount: visibleKbs.length,
             agentCount: Array.isArray(status.agents) ? status.agents.length : 0,
             capabilities: status.capabilities ?? null,
             defaultChatMode: effective.defaultChatMode,
-            allowWrite: effective.allowWrite,
+            allowWrite: effective.allowWrite && policy.allowWrite,
           }),
         };
       } catch (error) {
@@ -1271,9 +1626,10 @@ export function apply(ctx, config) {
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-docs invoked`);
       try {
         const convKey = extractConversationKey(event);
+        const policy = resolveSessionTenantPolicy(convKey);
         const { query, knowledgeBaseIds, matchCount } = parseCommandArgs(rawInput);
-        const kbTarget = await resolveDefaultSingleKb(knowledgeBaseIds?.[0], convKey);
-        const res = await listDocsOrFaq(kbTarget, signal, { keyword: query, pageSize: matchCount ?? 20 });
+        const kbTarget = await resolveAuthorizedSingleKb(knowledgeBaseIds?.[0], convKey, policy, signal);
+        const res = await listDocsOrFaq(kbTarget, signal, { keyword: query, pageSize: matchCount ?? 20, policy });
         return {
           kind: 'success',
           text: JSON.stringify({
@@ -1298,11 +1654,12 @@ export function apply(ctx, config) {
       const { rawInput, signal } = event ?? {};
       ctx.logger?.info?.(`[dsh-weknora-visual] /weknora-save invoked`);
       try {
-        await ensureWriteAllowed();
         const convKey = extractConversationKey(event);
+        const policy = resolveSessionTenantPolicy(convKey);
+        await ensureWriteAllowed(policy);
         const { query, knowledgeBaseIds, tagIds, title } = parseCommandArgs(rawInput);
         if (!query) throw new WeknoraError('INVALID_QUERY', '请输入要保存的网页 URL 或 Markdown 笔记内容。');
-        const kbTarget = await resolveDefaultSingleKb(knowledgeBaseIds?.[0], convKey);
+        const kbTarget = await resolveAuthorizedSingleKb(knowledgeBaseIds?.[0], convKey, policy, signal);
         const client = await makeClient();
         const isUrl = /^https?:\/\/\S+$/i.test(query);
         const saved = isUrl
@@ -1344,11 +1701,15 @@ export function apply(ctx, config) {
       async execute(_args, toolCtx = {}) {
         const { signal } = toolCtx;
         try {
-          await ensureSessionKbEnabled(toolCtx);
+          const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
+          assertTenantPluginAllowed(policy);
           const client = await makeClient();
           const rows = await client.listKnowledgeBases(signal);
+          rememberKbRows(rows);
+          const visibleRows = filterKbRowsForPolicy(rows, policy);
           return {
-            knowledgeBases: rows.map(row => ({
+            knowledgeBases: visibleRows.map(row => ({
               id: row.id,
               name: typeof row.name === 'string' && row.name ? row.name : row.id,
               description: typeof row.description === 'string' ? row.description : '',
@@ -1421,8 +1782,10 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
           const result = await search(args?.query, signal, {
             convKey,
+            policy,
             knowledgeBaseIds: args?.knowledgeBaseIds,
             tagIds: args?.tagIds,
             matchCount: args?.matchCount,
@@ -1441,7 +1804,7 @@ export function apply(ctx, config) {
               });
             }
           }
-          await registerShortImageUrls(ctx.credentials, images);
+          await registerShortImageUrls(ctx.credentials, images, userScopeFor(policy));
           const searchedKbs = Array.isArray(result.knowledgeBases)
             ? result.knowledgeBases.map(kb => kb?.name || kb?.id).filter(Boolean)
             : [];
@@ -1524,8 +1887,10 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
           const result = await ask(args?.question, signal, {
             convKey,
+            policy,
             knowledgeBaseIds: args?.knowledgeBaseIds,
             tagIds: args?.tagIds,
             mode: args?.mode,
@@ -1545,7 +1910,7 @@ export function apply(ctx, config) {
               ...(img.title ? { title: img.title } : {}),
             });
           }
-          await registerShortImageUrls(ctx.credentials, images);
+          await registerShortImageUrls(ctx.credentials, images, userScopeFor(policy));
           return {
             answer: result.answer,
             sources: result.references.map(reference => reference.title),
@@ -1591,11 +1956,13 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const policy = resolveSessionTenantPolicy(convKey);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const res = await listDocsOrFaq(kbTarget, signal, {
             keyword: args?.keyword,
             page: args?.page,
             pageSize: args?.pageSize,
+            policy,
           });
           let tags = [];
           try {
@@ -1663,14 +2030,16 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
+          const kbId = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
+          await assertKnowledgeDocAuthorized(args?.knowledgeId, kbId, policy, signal);
           const client = await makeClient();
-          const kbId = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
           const raw = await client.listChunks(args?.knowledgeId, signal, {
             kbId: kbId || undefined,
             page: args?.page,
             pageSize: args?.pageSize,
           });
-          const res = await prepareChunksResult(raw, ctx.credentials, await computeScope());
+          const res = await prepareChunksResult(raw, ctx.credentials, await computeScope(userScopeFor(policy)));
           const seenPaths = new Set();
           const images = [];
           for (const chunk of (res.chunks ?? [])) {
@@ -1684,7 +2053,7 @@ export function apply(ctx, config) {
               });
             }
           }
-          await registerShortImageUrls(ctx.credentials, images);
+          await registerShortImageUrls(ctx.credentials, images, userScopeFor(policy));
           return {
             knowledgeId: res.knowledgeId,
             total: res.total,
@@ -1726,8 +2095,9 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const res = await client.listWikiPages(kbTarget, signal, {
             keyword: args?.keyword,
             pageType: args?.pageType,
@@ -1790,13 +2160,14 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const slug = typeof args?.slug === 'string' && args.slug.trim() ? args.slug.trim() : 'index';
           const raw = slug === 'index'
             ? await client.getWikiIndex(kbTarget, signal)
             : await client.getWikiPage(kbTarget, slug, signal);
-          const res = await prepareWikiPageResult(raw, ctx.credentials, await computeScope());
+          const res = await prepareWikiPageResult(raw, ctx.credentials, await computeScope(userScopeFor(policy)));
           const seenPaths = new Set();
           const images = [];
           for (const img of (res.page?.images ?? [])) {
@@ -1809,7 +2180,7 @@ export function apply(ctx, config) {
               ...(res.page?.title ? { title: res.page.title } : {}),
             });
           }
-          await registerShortImageUrls(ctx.credentials, images);
+          await registerShortImageUrls(ctx.credentials, images, userScopeFor(policy));
           const rawContent = res.page?.content || res.page?.summary || '';
           const MAX_WIKI_CHARS = 24_000;
           const truncated = rawContent.length > MAX_WIKI_CHARS;
@@ -1876,8 +2247,9 @@ export function apply(ctx, config) {
         const { signal } = toolCtx;
         try {
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
+          const policy = resolveSessionTenantPolicy(convKey);
           const client = await makeClient();
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const query = typeof args?.query === 'string' ? args.query.trim() : '';
           const res = query
             ? await client.searchGraph(kbTarget, query, signal)
@@ -1939,13 +2311,16 @@ export function apply(ctx, config) {
         try {
           await ensureWriteAllowed();
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const policy = resolveSessionTenantPolicy(convKey);
+          assertTenantWriteAllowed(policy);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const client = await makeClient();
           const saved = await client.saveManualKnowledge(kbTarget, {
             title: args?.title,
             content: args?.content,
             tagIds: args?.tagIds,
           }, signal);
+          if (saved?.id && saved?.knowledgeBase?.id) rememberDocKb(saved.id, saved.knowledgeBase.id);
           return {
             id: saved.id,
             title: saved.title,
@@ -1986,13 +2361,16 @@ export function apply(ctx, config) {
         try {
           await ensureWriteAllowed();
           const { convKey } = await ensureSessionKbEnabled(toolCtx);
-          const kbTarget = await resolveDefaultSingleKb(args?.knowledgeBaseId, convKey);
+          const policy = resolveSessionTenantPolicy(convKey);
+          assertTenantWriteAllowed(policy);
+          const kbTarget = await resolveAuthorizedSingleKb(args?.knowledgeBaseId, convKey, policy, signal);
           const client = await makeClient();
           const saved = await client.importUrlKnowledge(kbTarget, {
             url: args?.url,
             title: args?.title,
             tagIds: args?.tagIds,
           }, signal);
+          if (saved?.id && saved?.knowledgeBase?.id) rememberDocKb(saved.id, saved.knowledgeBase.id);
           return {
             id: saved.id,
             title: saved.title,
@@ -2032,6 +2410,11 @@ export function apply(ctx, config) {
   const renderWeKnoraRuntimeContext = (assembleCtx) => {
     const convKey = resolvePromptConvKey(assembleCtx);
     if (!convKey || !cachedModeStore) return '';
+    const policy = resolveSessionTenantPolicy(convKey);
+    const allowedSet = getAllowedKbSet(policy);
+    if (policy.active && (!policy.authenticated || !policy.pluginAllowed || (allowedSet !== null && allowedSet.size === 0))) {
+      return '';
+    }
     const rawEntry = Object.hasOwn(cachedModeStore.sessions, convKey)
       ? cachedModeStore.sessions[convKey]
       : null;
@@ -2052,9 +2435,14 @@ export function apply(ctx, config) {
       defaultAgentId: typeof config.defaultAgentId === 'string' ? config.defaultAgentId : '',
       webSearchEnabled: Boolean(config.webSearchEnabled),
     };
-    const activeKbIds = Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length
+    const rawActiveKbIds = Array.isArray(state.knowledgeBaseIds) && state.knowledgeBaseIds.length
       ? state.knowledgeBaseIds
       : (Array.isArray(effective.knowledgeBaseIds) ? effective.knowledgeBaseIds : []);
+    const activeKbIds = allowedSet === null
+      ? rawActiveKbIds
+      : (rawActiveKbIds.filter(id => allowedSet.has(id)).length > 0
+        ? rawActiveKbIds.filter(id => allowedSet.has(id))
+        : [...allowedSet]);
     const kbLabel = activeKbIds.length
       ? activeKbIds.map(id => kbNameById.get(id) || id).join('、')
       : '全部可见知识库';
@@ -2134,6 +2522,39 @@ export function apply(ctx, config) {
       return next();
     }), 'WeKnora prompt state hydration');
   }
+
+  const weknoraCatalogBridge = {
+    async listKnowledgeBases(signal) {
+      try {
+        const client = await makeClient();
+        const rows = await client.listKnowledgeBases(signal, { force: true });
+        rememberKbRows(rows);
+        return rows.map(row => ({
+          id: row.id,
+          name: typeof row.name === 'string' && row.name.trim() ? row.name.trim() : row.id,
+          description: typeof row.description === 'string' ? row.description.trim() : '',
+          type: typeof row.type === 'string' ? row.type : '',
+          ...(typeof row.knowledge_count === 'number'
+            ? { knowledgeCount: row.knowledge_count }
+            : (typeof row.document_count === 'number' ? { knowledgeCount: row.document_count } : {})),
+        }));
+      } catch {
+        return [];
+      }
+    },
+  };
+
+  ctx.effect(() => {
+    if (!globalThis[PLUGIN_BRIDGE_SYMBOL] || typeof globalThis[PLUGIN_BRIDGE_SYMBOL] !== 'object') {
+      globalThis[PLUGIN_BRIDGE_SYMBOL] = {};
+    }
+    globalThis[PLUGIN_BRIDGE_SYMBOL].weknoraCatalog = weknoraCatalogBridge;
+    return () => {
+      if (globalThis[PLUGIN_BRIDGE_SYMBOL]?.weknoraCatalog === weknoraCatalogBridge) {
+        delete globalThis[PLUGIN_BRIDGE_SYMBOL].weknoraCatalog;
+      }
+    };
+  }, 'WeKnora cross-plugin catalog bridge');
 
   ctx.effect(() => {
     disposed = false;

@@ -543,8 +543,20 @@ function admitBrowser(connection, request) {
 
 const memoryImageAliases = new Map();
 
-export async function registerShortImageUrls(credentials, images) {
+function unpackAliasRecord(entry) {
+  if (typeof entry === 'string') return { token: entry, ownerUserId: '' };
+  if (entry && typeof entry === 'object' && typeof entry.token === 'string') {
+    return {
+      token: entry.token,
+      ownerUserId: typeof entry.ownerUserId === 'string' ? entry.ownerUserId : '',
+    };
+  }
+  return null;
+}
+
+export async function registerShortImageUrls(credentials, images, ownerUserId = '') {
   const list = Array.isArray(images) ? images : [];
+  const cleanOwner = typeof ownerUserId === 'string' ? ownerUserId.trim() : '';
   const entries = [];
   for (const img of list) {
     if (!img?.path) continue;
@@ -553,12 +565,17 @@ export async function registerShortImageUrls(credentials, images) {
     const token = match[1];
     let shortId;
     for (const [k, v] of memoryImageAliases) {
-      if (v === token) { shortId = k; break; }
+      const unpacked = unpackAliasRecord(v);
+      if (unpacked && unpacked.token === token && unpacked.ownerUserId === cleanOwner) {
+        shortId = k;
+        break;
+      }
     }
     if (!shortId) {
       shortId = randomBytes(4).toString('hex');
-      memoryImageAliases.set(shortId, token);
-      entries.push([shortId, token]);
+      const value = cleanOwner ? { token, ownerUserId: cleanOwner } : token;
+      memoryImageAliases.set(shortId, value);
+      entries.push([shortId, value]);
     }
     img.shortId = shortId;
     img.shortUrl = `${IMAGE_ROUTE}?id=${shortId}`;
@@ -583,18 +600,29 @@ export async function registerShortImageUrls(credentials, images) {
   return list;
 }
 
-async function resolveShortImageToken(credentials, shortId) {
+async function resolveShortImageToken(credentials, shortId, expectedOwnerUserId = '') {
   if (!SHORT_ID_RE.test(shortId)) return undefined;
-  if (memoryImageAliases.has(shortId)) return memoryImageAliases.get(shortId);
+  const cleanExpected = typeof expectedOwnerUserId === 'string' ? expectedOwnerUserId.trim() : '';
+  const matchOwner = (unpacked) => {
+    if (!unpacked) return undefined;
+    if (cleanExpected && unpacked.ownerUserId && unpacked.ownerUserId !== cleanExpected) return undefined;
+    return unpacked.token;
+  };
+  if (memoryImageAliases.has(shortId)) {
+    return matchOwner(unpackAliasRecord(memoryImageAliases.get(shortId)));
+  }
   if (!credentials?.readRecord) return undefined;
   try {
     const record = await credentials.readRecord(ALIAS_CREDENTIAL);
     const map = record?.kind === 'grant' && record.payload && typeof record.payload === 'object'
       ? record.payload
       : null;
-    if (map && typeof map[shortId] === 'string') {
-      memoryImageAliases.set(shortId, map[shortId]);
-      return map[shortId];
+    if (map && Object.hasOwn(map, shortId)) {
+      const unpacked = unpackAliasRecord(map[shortId]);
+      if (unpacked) {
+        memoryImageAliases.set(shortId, map[shortId]);
+        return matchOwner(unpacked);
+      }
     }
   } catch {
     // ignore
@@ -602,20 +630,39 @@ async function resolveShortImageToken(credentials, shortId) {
   return undefined;
 }
 
-export function createImageHandler({ connection, credentials, scope, getScope, makeClient }) {
+function resolveTenantRequestGuard(resolvePolicy, request, { requireAdmin = false } = {}) {
+  if (typeof resolvePolicy !== 'function') return { policy: null, errorStatus: 0, errorMessage: '' };
+  const policy = resolvePolicy(request);
+  if (!policy?.active) return { policy, errorStatus: 0, errorMessage: '' };
+  if (!policy.authenticated) {
+    return { policy, errorStatus: 401, errorMessage: '请先登录后再访问 WeKnora 知识库。' };
+  }
+  if (requireAdmin && !policy.isAdmin) {
+    return { policy, errorStatus: 403, errorMessage: '仅系统管理员可查看或修改 WeKnora 插件设置。' };
+  }
+  if (!policy.isAdmin && !policy.pluginAllowed) {
+    return { policy, errorStatus: 403, errorMessage: '当前账号未获授权使用 WeKnora 知识库插件。' };
+  }
+  return { policy, errorStatus: 0, errorMessage: '' };
+}
+
+export function createImageHandler({ connection, credentials, scope, getScope, makeClient, resolvePolicy }) {
   const fail = status => new Response(null, { status, headers: PRIVATE_HEADERS });
   return async request => {
     const rejected = admitBrowser(connection, request);
     if (rejected) return fail(rejected);
+    const guard = resolveTenantRequestGuard(resolvePolicy, request);
+    if (guard.errorStatus) return fail(guard.errorStatus);
+    const userScopeId = guard.policy?.active ? (guard.policy.userId || '') : '';
     const params = new URL(request.url).searchParams;
     let token = params.get('token');
     if (!token) {
       const shortId = params.get('id');
-      if (shortId) token = await resolveShortImageToken(credentials, shortId);
+      if (shortId) token = await resolveShortImageToken(credentials, shortId, userScopeId);
     }
     if (!token || token.length > MAX_TOKEN_CHARS) return fail(404);
     try {
-      const activeScope = typeof getScope === 'function' ? await getScope() : scope;
+      const activeScope = typeof getScope === 'function' ? await getScope(userScopeId) : scope;
       const locator = openImage(await mediaKey(credentials), activeScope, token);
       if (!locator) return fail(404);
       const client = await makeClient();
@@ -633,12 +680,14 @@ export function createImageHandler({ connection, credentials, scope, getScope, m
   };
 }
 
-export function createSettingsHandler({ connection, getPublicSettings, updateSettings }) {
+export function createSettingsHandler({ connection, getPublicSettings, updateSettings, resolvePolicy }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
     try {
       const rejected = admitBrowser(connection, request);
       if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+      const guard = resolveTenantRequestGuard(resolvePolicy, request, { requireAdmin: true });
+      if (guard.errorStatus) return jsonRes({ ok: false, error: guard.errorMessage }, guard.errorStatus);
       if (request.method === 'GET') {
         return jsonRes({ ok: true, settings: await getPublicSettings() });
       }
@@ -662,11 +711,13 @@ export function createSettingsHandler({ connection, getPublicSettings, updateSet
   };
 }
 
-export function createModeHandler({ connection, getMode, setMode, getModeState, updateModeState }) {
+export function createModeHandler({ connection, getMode, setMode, getModeState, updateModeState, resolvePolicy }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
     const rejected = admitBrowser(connection, request);
     if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    const guard = resolveTenantRequestGuard(resolvePolicy, request);
+    if (guard.errorStatus) return jsonRes({ ok: false, error: guard.errorMessage }, guard.errorStatus);
     try {
       if (request.method === 'GET') {
         if (typeof getModeState === 'function') {
@@ -675,7 +726,7 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
           const conversationId = normalizeConversationKey(
             url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
           );
-          const state = await getModeState({ conversationId, includeMeta, signal: request.signal });
+          const state = await getModeState({ conversationId, includeMeta, signal: request.signal, policy: guard.policy });
           return jsonRes({ ok: true, ...state });
         }
         return jsonRes({ ok: true, enabled: Boolean(getMode()) });
@@ -695,7 +746,7 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
           const conversationId = normalizeConversationKey(
             body.conversationId || body.sessionId || url.searchParams.get('conversationId') || url.searchParams.get('sessionId') || '',
           );
-          const state = await updateModeState(body, { conversationId });
+          const state = await updateModeState(body, { conversationId, policy: guard.policy });
           return jsonRes({ ok: true, ...state });
         }
         const enabled = Boolean(body?.enabled);
@@ -704,17 +755,20 @@ export function createModeHandler({ connection, getMode, setMode, getModeState, 
       }
       return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
     } catch (error) {
-      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Mode update failed' }, 400);
+      const status = error?.status === 403 ? 403 : 400;
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Mode update failed' }, status);
     }
   };
 }
 
-export function createTestHandler({ connection, testConnection }) {
+export function createTestHandler({ connection, testConnection, resolvePolicy }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
     try {
       const rejected = admitBrowser(connection, request);
       if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+      const guard = resolveTenantRequestGuard(resolvePolicy, request, { requireAdmin: true });
+      if (guard.errorStatus) return jsonRes({ ok: false, error: guard.errorMessage }, guard.errorStatus);
       let draft = {};
       try {
         const parsed = await request.json();
@@ -730,17 +784,20 @@ export function createTestHandler({ connection, testConnection }) {
   };
 }
 
-export function createWorkbenchHandler({ connection, handlers }) {
+export function createWorkbenchHandler({ connection, handlers, resolvePolicy }) {
   const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
   return async request => {
     const rejected = admitBrowser(connection, request);
     if (rejected) return jsonRes({ ok: false, error: 'Unauthorized' }, rejected);
+    const guard = resolveTenantRequestGuard(resolvePolicy, request);
+    if (guard.errorStatus) return jsonRes({ ok: false, error: guard.errorMessage }, guard.errorStatus);
+    const policy = guard.policy;
     try {
       const url = new URL(request.url);
       const action = url.searchParams.get('action') || '';
       if (request.method === 'GET') {
         if (action === 'download' && typeof handlers.download === 'function') {
-          const file = await handlers.download(url.searchParams, request.signal);
+          const file = await handlers.download(url.searchParams, request.signal, policy);
           const inline = url.searchParams.get('inline') === '1' || url.searchParams.get('inline') === 'true';
           const requestedName = (url.searchParams.get('fileName') || '').replace(/[\r\n"\\/]+/gu, ' ').trim();
           let contentType = file.contentType || 'application/octet-stream';
@@ -761,18 +818,18 @@ export function createWorkbenchHandler({ connection, handlers }) {
           }
           return new Response(file.bytes, { status: 200, headers });
         }
-        const result = await handlers.get(action, url.searchParams, request.signal);
+        const result = await handlers.get(action, url.searchParams, request.signal, policy);
         return jsonRes({ ok: true, ...result }, 200);
       }
       if (request.method === 'DELETE') {
-        const result = await handlers.del(action, url.searchParams, request.signal);
+        const result = await handlers.del(action, url.searchParams, request.signal, policy);
         return jsonRes({ ok: true, ...result }, 200);
       }
       if (request.method === 'POST') {
         const contentType = request.headers.get('content-type') || '';
         if (contentType.toLowerCase().includes('multipart/form-data')) {
           const form = await request.formData();
-          const result = await handlers.upload(form, request.signal);
+          const result = await handlers.upload(form, request.signal, policy);
           return jsonRes({ ok: true, ...result }, 200);
         }
         let body = {};
@@ -783,12 +840,13 @@ export function createWorkbenchHandler({ connection, handlers }) {
           return jsonRes({ ok: false, error: 'Invalid JSON body' }, 400);
         }
         const postAction = typeof body.action === 'string' && body.action ? body.action : action;
-        const result = await handlers.post(postAction, body, request.signal);
+        const result = await handlers.post(postAction, body, request.signal, policy);
         return jsonRes({ ok: true, ...result }, 200);
       }
       return jsonRes({ ok: false, error: 'Method not allowed' }, 405);
     } catch (error) {
-      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Workbench request failed' }, 200);
+      const status = error?.status === 403 ? 403 : 200;
+      return jsonRes({ ok: false, error: error instanceof Error ? error.message : 'Workbench request failed' }, status);
     }
   };
 }
