@@ -305,7 +305,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                 [[1, t('graphHop1')], [2, t('graphHop2')], [3, t('graphHop3')]].map(([hop, label]) => h('button', {
                   key: hop, type: 'button',
                   className: `weknora-button weknora-button-sm${localHops === hop ? '' : ' weknora-button-ghost'}`,
-                  style: localHops === hop ? { color: '#22c55e', background: 'var(--wk-accent-bg)', borderColor: 'transparent' } : undefined,
+                  style: localHops === hop ? { color: 'var(--wk-accent-text)', background: 'var(--wk-accent-bg)', borderColor: 'transparent' } : undefined,
                   onClick: () => setLocalHops(hop),
                 }, label)),
               ),
@@ -342,7 +342,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                 return h('line', {
                   key: idx,
                   x1: a.x, y1: a.y, x2: b.x, y2: b.y,
-                  stroke: highlighted ? '#4ADE80' : '#94A3B8',
+                  stroke: highlighted ? 'var(--wk-accent-text)' : '#94A3B8',
                   strokeOpacity: dimmed ? 0.03 : (highlighted ? 0.78 : baseOpacity),
                   strokeWidth: highlighted ? 1.7 / Math.sqrt(zoom) : 0.85 / Math.sqrt(zoom),
                 });
@@ -367,7 +367,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                   h('circle', {
                     r,
                     fill: graphNodeColor(node.pageType),
-                    stroke: isFocused ? '#F2F2F3' : 'rgba(22,22,24,0.72)',
+                    stroke: isFocused ? 'var(--wk-text)' : 'var(--wk-bg)',
                     strokeWidth: isFocused ? 2.4 / Math.sqrt(zoom) : 1 / Math.sqrt(zoom),
                   }));
                 }),
@@ -377,7 +377,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                 graphMode === 'cluster' && layout.clusters.map(cl => h('text', {
                   key: `cl-${cl.label}`,
                   x: cl.x, y: cl.y - cl.r - 10 / Math.max(0.6, Math.sqrt(zoom)),
-                  textAnchor: 'middle', fill: '#E4E4E7',
+                  textAnchor: 'middle', fill: 'var(--wk-text)',
                   fontSize: 13 / Math.max(0.55, Math.sqrt(zoom)), fontWeight: 600,
                   className: 'weknora-graph-label',
                 }, `${cl.label} (${cl.count})`)),
@@ -394,7 +394,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                     x: node.x,
                     y: node.y + r + 12 / Math.sqrt(zoom),
                     textAnchor: 'middle',
-                    fill: isFocused ? '#FFFFFF' : '#E4E4E7',
+                    fill: isFocused ? 'var(--wk-text)' : 'var(--wk-text-2)',
                     fontSize: (isFocused ? 12.5 : 10.5) / Math.max(0.6, Math.sqrt(zoom)),
                     fontWeight: isFocused ? 600 : 400,
                     style: { opacity: dimmed ? 0.12 : 1, transition: 'opacity 150ms ease-out' },
@@ -487,7 +487,7 @@ function GraphView({ kbId, focusNodeQuery = '', onOpenWikiSlug, onAskInChat, onA
                 graphMode === 'local' && [1, 2, 3].map(hop => h('button', {
                   key: hop, type: 'button',
                   className: `weknora-button weknora-button-sm${localHops === hop ? '' : ' weknora-button-ghost'}`,
-                  style: localHops === hop ? { color: '#22c55e', background: 'var(--wk-accent-bg)' } : undefined,
+                  style: localHops === hop ? { color: 'var(--wk-accent-text)', background: 'var(--wk-accent-bg)' } : undefined,
                   onClick: () => setLocalHops(hop),
                 }, `${hop}`)),
               ),

@@ -900,7 +900,7 @@ function KnowledgeWorkbench({ t }) {
         activeKb && h('button', {
           type: 'button',
           className: `weknora-button weknora-button-sm${showRagSearch ? '' : ' weknora-button-ghost'}`,
-          style: showRagSearch ? { color: '#22c55e', borderColor: 'rgba(34,197,94,0.35)', background: 'var(--wk-accent-bg)' } : undefined,
+          style: showRagSearch ? { color: 'var(--wk-accent-text)', borderColor: 'var(--wk-accent-border)', background: 'var(--wk-accent-bg)' } : undefined,
           'aria-pressed': showRagSearch,
           onClick: () => { setShowRagSearch(v => !v); setWbTab('docs'); },
         }, h(WkIcon, { name: 'sparkles', size: 13 }), t('wbRagTest')),
@@ -988,7 +988,7 @@ function KnowledgeWorkbench({ t }) {
                   h('button', {
                     type: 'button',
                     className: `weknora-button weknora-button-sm${hasActiveFilter ? '' : ' weknora-button-ghost'}`,
-                    style: (selectedTagId || extFilter !== 'all') ? { color: '#22c55e', borderColor: 'rgba(34,197,94,0.35)' } : undefined,
+                    style: (selectedTagId || extFilter !== 'all') ? { color: 'var(--wk-accent-text)', borderColor: 'var(--wk-accent-border)' } : undefined,
                     'aria-expanded': filterMenuOpen,
                     onClick: () => setFilterMenuOpen(v => !v),
                   }, h(WkIcon, { name: 'filter', size: 13 }), activeTagLabel || (extFilter !== 'all' ? extFilter.toUpperCase() : t('wbFilter'))),

@@ -401,7 +401,7 @@ function SettingsSection({ t }) {
                   selectedKbIds.length > 0 && h('button', {
                     type: 'button', className: 'weknora-dropdown-item',
                     onClick: () => setKbIdsText(''),
-                  }, h('span', { style: { color: '#22c55e' } }, t('kbSelectAll'))),
+                  }, h('span', { style: { color: 'var(--wk-accent-text)' } }, t('kbSelectAll'))),
                   filteredPickerKbs.map(kb => {
                     const checked = selectedKbSet.has(kb.id);
                     return h('button', {

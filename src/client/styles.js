@@ -1,17 +1,19 @@
 const styles = `
-  .weknora-wb, .weknora-settings, .weknora-popover, .weknora-card, .weknora-tool-card {
+  .weknora-wb, .weknora-settings, .weknora-popover, .weknora-card, .weknora-tool-card, .weknora-toggle-group {
     --wk-bg: var(--dsw-alias-bg-base, #161618);
-    --wk-sidebar: color-mix(in srgb, var(--dsw-alias-markdown-code-block, #1C1C1F) 55%, var(--dsw-alias-bg-base, #161618));
+    --wk-sidebar: color-mix(in oklab, var(--dsw-alias-markdown-code-block, #1C1C1F) 55%, var(--dsw-alias-bg-base, #161618));
     --wk-surface: var(--dsw-alias-bg-elevated, var(--dsw-alias-markdown-code-block, #252528));
-    --wk-hover: color-mix(in srgb, var(--dsw-alias-label-primary, #F2F2F3) 5%, transparent);
+    --wk-hover: color-mix(in oklab, var(--dsw-alias-label-primary, #F2F2F3) 6%, transparent);
     --wk-border: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
     --wk-text: var(--dsw-alias-label-primary, #F2F2F3);
     --wk-text-2: var(--dsw-alias-label-secondary, #A1A1AA);
     --wk-text-3: var(--dsw-alias-label-caption, #8B8B95);
     --wk-accent: #22C55E;
     --wk-accent-strong: #16A34A;
-    --wk-accent-bg: rgba(34, 197, 94, 0.08);
-    --wk-accent-bg-hover: rgba(34, 197, 94, 0.14);
+    --wk-accent-text: color-mix(in oklab, #16A34A 74%, var(--wk-text));
+    --wk-accent-bg: color-mix(in oklab, #22C55E 12%, transparent);
+    --wk-accent-bg-hover: color-mix(in oklab, #22C55E 18%, transparent);
+    --wk-accent-border: color-mix(in oklab, #16A34A 38%, var(--wk-border));
     --wk-danger: var(--dsw-alias-state-error-primary, #F87171);
     --wk-radius-sm: 6px;
     --wk-radius-md: 8px;
@@ -39,7 +41,7 @@ const styles = `
   .weknora-button:focus-visible, .weknora-card :is(summary, a, button):focus-visible {
     outline: 2px solid #22c55e; outline-offset: 2px; }
   .weknora-btn-primary { background: #22c55e; color: #052e16; border-color: #22c55e; font-weight: 600; padding: 0 12px; }
-  .weknora-btn-primary:hover:not(:disabled) { background: #16a34a; border-color: #16a34a; color: #fff; }
+  .weknora-btn-primary:hover:not(:disabled) { background: #15803d; border-color: #15803d; color: #fff; }
   .weknora-btn-danger { color: var(--wk-danger, #f87171); }
   .weknora-btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.1); border-color: rgba(248, 113, 113, 0.35); color: #f87171; }
 
@@ -71,13 +73,13 @@ const styles = `
   .weknora-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; font-size: 11.5px;
     border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px;
     color: var(--dsw-alias-label-caption); line-height: 1.5; }
-  .weknora-badge-ok { color: #22c55e; border-color: color-mix(in srgb, #22c55e 40%, transparent); background: rgba(34, 197, 94, 0.08); }
+  .weknora-badge-ok { color: var(--wk-accent-text); border-color: var(--wk-accent-border); background: var(--wk-accent-bg); }
   .weknora-badge-err { color: var(--dsw-alias-state-error-primary, #f87171); border-color: color-mix(in srgb, #f87171 40%, transparent); background: rgba(248, 113, 113, 0.08); }
   .weknora-card :is(p, pre, blockquote, h3, h4, h5, h6) { margin: 0; }
   .weknora-question, .weknora-excerpt { white-space: pre-wrap; }
   .weknora-caption { color: var(--wk-text-3, var(--dsw-alias-label-caption)); font-size: 12px; }
   .weknora-error { color: var(--wk-danger, var(--dsw-alias-state-error-primary)); white-space: pre-wrap; font-size: 13px; }
-  .weknora-ok { color: #22c55e; }
+  .weknora-ok { color: var(--wk-accent-text); }
 
   /* Fixed Markdown typography (compact, Notion/Obsidian reading rhythm) */
   .weknora-body { display: grid; gap: 12px; min-inline-size: 0; font-size: 15px; line-height: 1.75; color: var(--wk-text, var(--dsw-alias-label-primary)); }
@@ -99,8 +101,8 @@ const styles = `
   .weknora-body pre code { background: transparent; padding: 0; }
   .weknora-code-block { display: grid; gap: 4px; min-inline-size: 0; }
   .weknora-code-lang { font-size: 11px; color: var(--wk-text-3); text-transform: uppercase; letter-spacing: 0.04em; }
-  .weknora-body a { color: #4ade80; text-decoration: none; border-bottom: 1px solid rgba(74, 222, 128, 0.35); }
-  .weknora-body a:hover { border-bottom-color: #4ade80; }
+  .weknora-body a { color: var(--wk-accent-text); text-decoration: none; border-bottom: 1px solid color-mix(in oklab, var(--wk-accent-text) 40%, transparent); }
+  .weknora-body a:hover { border-bottom-color: var(--wk-accent-text); }
   .weknora-hr { border: 0; border-top: 1px solid var(--wk-border); margin: 4px 0; }
   .weknora-table-wrap { overflow-x: auto; max-inline-size: 100%; border-radius: 8px; border: 1px solid var(--wk-border); }
   .weknora-table { border-collapse: collapse; inline-size: 100%; font-size: 13.5px; }
@@ -112,7 +114,7 @@ const styles = `
   .weknora-sheet-tab { display: inline-flex; align-items: center; gap: 5px; block-size: 28px; padding: 0 10px; border-radius: 6px;
     border: 1px solid var(--wk-border); background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
   .weknora-sheet-tab:hover { background: var(--wk-hover); color: var(--wk-text); }
-  .weknora-sheet-tab.is-active { background: var(--wk-accent-bg); color: #22c55e; border-color: rgba(34, 197, 94, 0.35); font-weight: 500; }
+  .weknora-sheet-tab.is-active { background: var(--wk-accent-bg); color: var(--wk-accent-text); border-color: var(--wk-accent-border); font-weight: 500; }
   .weknora-sheet-table { border-collapse: collapse; min-inline-size: 100%; font-size: 13px; }
   .weknora-sheet-table :is(th, td) { border: 1px solid var(--wk-border); padding: 6px 10px; text-align: start; vertical-align: top; min-inline-size: 92px; max-inline-size: 360px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
   .weknora-sheet-table thead th { position: sticky; top: 0; z-index: 2; background: var(--wk-surface); font-weight: 600; color: var(--wk-text); }
@@ -178,7 +180,7 @@ const styles = `
     color: var(--wk-text); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
     transition: background-color 150ms ease-out; }
   .weknora-dropdown-item:hover { background: var(--wk-hover); }
-  .weknora-dropdown-item.is-active { background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
+  .weknora-dropdown-item.is-active { background: var(--wk-accent-bg); color: var(--wk-accent-text); font-weight: 500; }
   .weknora-dropdown-item.is-danger { color: var(--wk-danger); }
   .weknora-dropdown-item.is-danger:hover { background: rgba(248, 113, 113, 0.1); }
   .weknora-dropdown-sep { height: 1px; background: var(--wk-border); margin: 3px 4px; }
@@ -201,7 +203,7 @@ const styles = `
   .weknora-set-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; }
   .weknora-set-status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 999px;
     border: 1px solid var(--wk-border); color: var(--wk-text-2); }
-  .weknora-set-status-pill.is-ok { color: #4ade80; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); }
+  .weknora-set-status-pill.is-ok { color: var(--wk-accent-text); border-color: var(--wk-accent-border); background: var(--wk-accent-bg); }
   .weknora-set-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--wk-border); margin-bottom: 18px; }
   .weknora-set-tab { position: relative; padding: 8px 12px; border: 0; background: transparent; color: var(--wk-text-2);
     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: color 150ms ease-out; }
@@ -213,7 +215,7 @@ const styles = `
     background: color-mix(in srgb, var(--wk-surface) 38%, transparent); }
   .weknora-set-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
     padding: 9px 12px; border-radius: 8px; font-size: 12.5px; border: 1px solid var(--wk-border); }
-  .weknora-set-banner.is-ok { border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.08); color: #4ade80; }
+  .weknora-set-banner.is-ok { border-color: var(--wk-accent-border); background: var(--wk-accent-bg); color: var(--wk-accent-text); }
   .weknora-set-banner.is-err { border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08); color: #f87171; }
   .weknora-set-switches { display: grid; }
   .weknora-set-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -258,7 +260,7 @@ const styles = `
     border: 0; border-radius: 5px; background: transparent; color: var(--wk-text-2); cursor: pointer; font: inherit; font-weight: 500;
     transition: background-color 150ms ease-out, color 150ms ease-out; }
   .weknora-wb-navtab:hover { color: var(--wk-text); }
-  .weknora-wb-navtab.is-active { color: #22c55e; background: var(--wk-accent-bg); }
+  .weknora-wb-navtab.is-active { color: var(--wk-accent-text); background: var(--wk-accent-bg); }
   .weknora-wb-notice { flex: 0 1 380px; min-inline-size: 0; display: inline-flex; align-items: center; gap: 6px;
     padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(245, 158, 11, 0.28);
     background: rgba(245, 158, 11, 0.08); color: var(--wk-text-2); font-size: 12px; }
@@ -290,15 +292,17 @@ const styles = `
     background: transparent; color: var(--wk-text-3); font: inherit; font-size: 11.5px; cursor: pointer;
     transition: background-color 150ms ease-out, color 150ms ease-out; font-variant-numeric: tabular-nums; }
   .weknora-wb-status-pill:hover { background: var(--wk-hover); color: var(--wk-text); }
-  .weknora-wb-status-pill.is-active { background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
+  .weknora-wb-status-pill.is-active { background: var(--wk-accent-bg); color: var(--wk-accent-text); font-weight: 500; }
   .weknora-wb-doclist { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
   .weknora-wb-doclist.is-dragging { outline: 2px dashed #22c55e; outline-offset: -6px; background: var(--wk-accent-bg); }
   .weknora-wb-docitem { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; min-block-size: 56px;
-    box-sizing: border-box; border-radius: 8px; border: 0; cursor: pointer;
-    transition: background-color 150ms ease-out; }
+    box-sizing: border-box; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    transition: background-color 150ms ease-out, border-color 150ms ease-out; }
   .weknora-wb-docitem:hover { background: var(--wk-hover); }
-  .weknora-wb-docitem.is-active { background: var(--wk-accent-bg); }
+  .weknora-wb-docitem.is-active { background: var(--wk-accent-bg); border-color: var(--wk-accent-border); }
+  .weknora-wb-docitem.is-active::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 3px;
+    border-radius: 0 3px 3px 0; background: var(--wk-accent-strong); }
   .weknora-wb-docitem.is-active:hover { background: var(--wk-accent-bg-hover); }
   .weknora-wb-doccheck { inline-size: 15px; block-size: 15px; margin: 6px 0 0; flex: none; accent-color: #22c55e; cursor: pointer;
     opacity: 0; transition: opacity 150ms ease-out; }
@@ -312,7 +316,8 @@ const styles = `
   .weknora-wb-docitem-body { flex: 1; min-inline-size: 0; display: grid; gap: 4px; }
   .weknora-wb-docitem-title { font-size: 13px; font-weight: 500; line-height: 1.38; color: var(--wk-text);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
-  .weknora-wb-docitem.is-active .weknora-wb-docitem-title { color: #f2f2f3; }
+  .weknora-wb-docitem.is-active .weknora-wb-docitem-title { color: var(--wk-text); font-weight: 600; }
+  .weknora-wb-docitem.is-active .weknora-wb-docitem-meta { color: var(--wk-text-2); }
   .weknora-wb-docitem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
     font-size: 11px; color: var(--wk-text-3); line-height: 1.2; }
   .weknora-wb-dot { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--wk-text-3); flex: none; }
@@ -338,7 +343,7 @@ const styles = `
     border: 0; background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
     transition: color 150ms ease-out; }
   .weknora-wb-subtab:hover { color: var(--wk-text); }
-  .weknora-wb-subtab.is-active { color: #22c55e; }
+  .weknora-wb-subtab.is-active { color: var(--wk-accent-text); }
   .weknora-wb-subtab.is-active::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 2px; background: #22c55e; }
   .weknora-wb-detail-body { flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 24px 36px 36px; display: flex; flex-direction: column; align-items: stretch; }
@@ -379,7 +384,7 @@ const styles = `
     font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     transition: background-color 150ms ease-out, color 150ms ease-out; }
   .weknora-wiki-seg-btn:hover { color: var(--wk-text); }
-  .weknora-wiki-seg-btn.is-active { background: var(--wk-accent-bg); color: #22c55e; }
+  .weknora-wiki-seg-btn.is-active { background: var(--wk-accent-bg); color: var(--wk-accent-text); }
   .weknora-wiki-tree { flex: 1; min-block-size: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
     display: flex; flex-direction: column; gap: 2px; }
   .weknora-wiki-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-inline-size: 0;
@@ -387,7 +392,7 @@ const styles = `
     color: var(--wk-text-2); font: inherit; font-size: 13px; cursor: pointer; box-sizing: border-box;
     transition: background-color 150ms ease-out, color 150ms ease-out; }
   .weknora-wiki-item:hover { background: var(--wk-hover); color: var(--wk-text); }
-  .weknora-wiki-item.is-active { color: #22c55e; background: var(--wk-accent-bg); font-weight: 500; }
+  .weknora-wiki-item.is-active { color: var(--wk-accent-text); background: var(--wk-accent-bg); font-weight: 500; }
   .weknora-wiki-item-label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weknora-wiki-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-inline-size: 0;
     block-size: 30px; text-align: start; padding: 0 6px; border: 0; border-radius: 6px; background: transparent;
@@ -402,9 +407,9 @@ const styles = `
   .weknora-wiki-crumb { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--wk-text-3); min-inline-size: 0; }
   .weknora-wiki-h1 { margin: 4px 0 0; font-size: 26px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; color: var(--wk-text); }
   .weknora-wiki-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wk-text-3); padding-bottom: 12px; border-bottom: 1px solid var(--wk-border); }
-  .weknora-wiki-link { color: #4ade80; background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
-    border-bottom: 1px solid rgba(74, 222, 128, 0.35); transition: border-color 150ms ease-out; }
-  .weknora-wiki-link:hover { border-bottom-color: #4ade80; }
+  .weknora-wiki-link { color: var(--wk-accent-text); background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+    border-bottom: 1px solid color-mix(in oklab, var(--wk-accent-text) 40%, transparent); transition: border-color 150ms ease-out; }
+  .weknora-wiki-link:hover { border-bottom-color: var(--wk-accent-text); }
   .weknora-wiki-aside { width: 224px; flex: none; box-sizing: border-box; border-inline-start: 1px solid var(--wk-border); padding: 20px 14px;
     overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; }
   .weknora-wiki-aside-sec { display: grid; gap: 6px; min-inline-size: 0; }
@@ -415,10 +420,10 @@ const styles = `
     cursor: pointer; text-align: start; transition: color 150ms ease-out, background-color 150ms ease-out; box-sizing: border-box; }
   .weknora-wiki-toc-btn span { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weknora-wiki-toc-btn:hover { color: var(--wk-text); background: var(--wk-hover); }
-  .weknora-wiki-toc-btn.is-active { color: #22c55e; font-weight: 500; background: var(--wk-accent-bg); }
+  .weknora-wiki-toc-btn.is-active { color: var(--wk-accent-text); font-weight: 500; background: var(--wk-accent-bg); }
   .weknora-wiki-rel-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-inline-size: 0; border: 0; background: transparent;
     color: var(--wk-text-2); font: inherit; font-size: 12.5px; padding: 4px 6px; border-radius: 5px; cursor: pointer; text-align: start; box-sizing: border-box; }
-  .weknora-wiki-rel-btn:hover { color: #4ade80; background: var(--wk-hover); }
+  .weknora-wiki-rel-btn:hover { color: var(--wk-accent-text); background: var(--wk-hover); }
   .weknora-wiki-rel-btn span { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weknora-wiki-overview { display: grid; gap: 18px; }
   .weknora-wiki-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
@@ -429,7 +434,7 @@ const styles = `
   .weknora-wiki-cat-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; color: var(--wk-text); min-inline-size: 0; }
   .weknora-wiki-cat-links { display: flex; flex-wrap: wrap; gap: 5px; min-inline-size: 0; }
   .weknora-wiki-cat-chip { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--wk-border); background: transparent; color: var(--wk-text-2); font: inherit; font-size: 12px; cursor: pointer; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .weknora-wiki-cat-chip:hover { border-color: rgba(34, 197, 94, 0.45); color: #4ade80; background: var(--wk-accent-bg); }
+  .weknora-wiki-cat-chip:hover { border-color: var(--wk-accent-border); color: var(--wk-accent-text); background: var(--wk-accent-bg); }
   .weknora-wiki-hovercard { position: fixed; z-index: 95; width: 280px; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--wk-border); background: var(--wk-surface); pointer-events: none;
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42); display: grid; gap: 5px; }
@@ -477,8 +482,8 @@ const styles = `
     padding: 0 6px; block-size: 18px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 1;
     border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-markdown-code-block);
     color: var(--dsw-alias-label-caption); }
-  .weknora-toggle-kb.is-active { border-color: color-mix(in srgb, #16a34a 40%, var(--dsw-alias-border-l1));
-    background: color-mix(in srgb, #16a34a 14%, transparent); color: #22c55e; }
+  .weknora-toggle-kb.is-active { border-color: color-mix(in oklab, #16a34a 40%, var(--dsw-alias-border-l1));
+    background: color-mix(in oklab, #16a34a 14%, transparent); color: var(--wk-accent-text); }
   .weknora-toggle-kb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .weknora-toggle-kb-more { flex: none; opacity: 0.85; font-variant-numeric: tabular-nums; }
   .weknora-toggle-caret { min-inline-size: 26px; padding: 2px 6px; border-inline-start: 0; flex: none;
@@ -486,11 +491,11 @@ const styles = `
     color: var(--dsw-alias-label-primary); transition: border-color 150ms, background-color 150ms, color 150ms; }
   .weknora-toggle-caret svg { flex: none; transition: transform 160ms ease; }
   .weknora-toggle-caret[aria-expanded="true"] svg { transform: rotate(180deg); }
-  .weknora-toggle-caret.is-active { border-color: color-mix(in srgb, #22c55e 55%, var(--dsw-alias-border-l1));
-    background: color-mix(in srgb, #22c55e 14%, transparent); color: #22c55e; }
-  .weknora-toggle-caret:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent); }
-  .weknora-toggle-caret.is-active:hover:not(:disabled) { background: color-mix(in srgb, #22c55e 22%, transparent); }
-  .weknora-toggle-meta { flex: none; font-size: 11px; color: #22c55e; font-weight: 500; white-space: nowrap; }
+  .weknora-toggle-caret.is-active { border-color: color-mix(in oklab, #22c55e 55%, var(--dsw-alias-border-l1));
+    background: color-mix(in oklab, #22c55e 14%, transparent); color: var(--wk-accent-text); }
+  .weknora-toggle-caret:hover:not(:disabled) { background: color-mix(in oklab, var(--dsw-alias-label-primary) 9%, transparent); }
+  .weknora-toggle-caret.is-active:hover:not(:disabled) { background: color-mix(in oklab, #22c55e 22%, transparent); }
+  .weknora-toggle-meta { flex: none; font-size: 11px; color: var(--wk-accent-text); font-weight: 500; white-space: nowrap; }
   .weknora-toggle-error { color: var(--dsw-alias-state-error-primary); }
   .weknora-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 60;
     width: 340px; max-inline-size: calc(100vw - 24px); max-block-size: min(400px, calc(100dvh - 64px));
@@ -504,13 +509,13 @@ const styles = `
   .weknora-popover-kb-sec { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; gap: 6px; }
   .weknora-popover-subhead { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .weknora-popover-submeta { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dsw-alias-label-caption); }
-  .weknora-popover-clear { border: 0; background: transparent; padding: 0 2px; color: #22c55e; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .weknora-popover-clear { border: 0; background: transparent; padding: 0 2px; color: var(--wk-accent-text); font: inherit; font-size: 11.5px; cursor: pointer; }
   .weknora-popover-clear:hover:not(:disabled) { text-decoration: underline; }
   .weknora-popover-clear:disabled { opacity: 0.5; cursor: default; }
   .weknora-popover-chips { flex: none; display: flex; flex-wrap: wrap; gap: 4px; max-block-size: 56px; overflow-y: auto; overscroll-behavior: contain; padding: 1px 0; }
   .weknora-popover-chip { display: inline-flex; align-items: center; gap: 4px; max-inline-size: 100%;
     padding: 2px 6px 2px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.3;
-    border: 1px solid rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); color: #4ade80; }
+    border: 1px solid var(--wk-accent-border); background: var(--wk-accent-bg); color: var(--wk-accent-text); }
   .weknora-popover-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 140px; }
   .weknora-popover-chip-x { border: 0; background: transparent; color: inherit; padding: 0 2px; margin: 0; font-size: 13px; line-height: 1; cursor: pointer; opacity: 0.75; flex: none; }
   .weknora-popover-chip-x:hover:not(:disabled) { opacity: 1; }
@@ -535,9 +540,22 @@ const styles = `
   .weknora-popover-foot .weknora-field { gap: 4px; }
   .weknora-popover-foot .weknora-input { block-size: 30px; padding: 0 8px; font-size: 12.5px; }
   .weknora-popover-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .weknora-popover-seg .weknora-button.is-active { border-color: rgba(34, 197, 94, 0.45); background: var(--wk-accent-bg); color: #22c55e; font-weight: 500; }
+  .weknora-popover-seg .weknora-button.is-active { border-color: var(--wk-accent-border); background: var(--wk-accent-bg); color: var(--wk-accent-text); font-weight: 500; }
   .weknora-inline-save { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1);
     border-radius: 10px; background: var(--dsw-alias-markdown-code-block); }
   .weknora-ref-link { cursor: pointer; }
-  .weknora-ref-link:hover { border-color: #22c55e; color: #22c55e; }
+  .weknora-ref-link:hover { border-color: var(--wk-accent-border); color: var(--wk-accent-text); }
+
+  @media (forced-colors: active) {
+    .weknora-wb-docitem.is-active,
+    .weknora-wb-navtab.is-active,
+    .weknora-wb-status-pill.is-active,
+    .weknora-sheet-tab.is-active,
+    .weknora-wiki-item.is-active,
+    .weknora-dropdown-item.is-active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .weknora-wb-docitem.is-active::before { background: Highlight; }
+  }
 `;
